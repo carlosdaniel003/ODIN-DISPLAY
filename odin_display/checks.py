@@ -1,0 +1,209 @@
+"""Pure CHECK configuration, conservative per-segment calibration and sequence."""
+import math
+from copy import deepcopy
+
+ON = "on"
+OFF = "off"
+UNKNOWN = "unknown"
+MIN_GAP = 35.0
+
+
+def new_plan():
+    return {"version": 1, "masks": [], "checks": [], "next_mask": 1}
+
+
+def valid_rect(roi):
+    try:
+        x, y, w, h = map(float, roi)
+        return (all(math.isfinite(v) for v in (x,y,w,h)) and
+                x >= 0 and y >= 0 and w > 0 and h > 0 and
+                x+w <= 1.000001 and y+h <= 1.000001)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def valid_sample(sample):
+    try:
+        lo, hi = map(float, sample)
+        return 0 <= lo <= hi <= 255
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def bounds(plan, mask):
+    values = {ON: [], OFF: []}
+    mid = mask["id"]
+    for state, sample in mask.get("manual", {}).items():
+        if state in values and valid_sample(sample):
+            values[state].append(sample)
+    for check in plan["checks"]:
+        state = check.get("states", {}).get(mid)
+        sample = check.get("reference", {}).get(mid)
+        if state in values and valid_sample(sample):
+            values[state].append(sample)
+    if not all(values.values()):
+        return None
+    off = max(float(sample[1]) for sample in values[OFF])
+    on = min(float(sample[0]) for sample in values[ON])
+    gap = on - off
+    if gap < MIN_GAP:
+        return None
+    return off + .30 * gap, off + .70 * gap
+
+
+def classify(sample, limits):
+    if limits is None or not valid_sample(sample):
+        return UNKNOWN
+    lo, hi = sample
+    off_max, on_min = limits
+    if lo >= on_min:
+        return ON
+    if hi <= off_max:
+        return OFF
+    return UNKNOWN
+
+
+def overlap(a, b):
+    x,y,w,h = a
+    X,Y,W,H = b
+    return min(x+w,X+W)-max(x,X) > 1e-7 and min(y+h,Y+H)-max(y,Y) > 1e-7
+
+
+def validate(plan):
+    if not isinstance(plan, dict) or plan.get("version") != 1:
+        return ["Versão de configuração inválida."]
+    masks, checks = plan.get("masks"), plan.get("checks")
+    if not isinstance(masks, list) or not isinstance(checks, list):
+        return ["Configuração inválida."]
+    if not masks or not checks:
+        return ["Cadastre pelo menos uma máscara e um CHECK."]
+    errors = []
+    ids = []
+    for m in masks:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not valid_rect(m.get("roi")):
+            return ["Geometria de máscara inválida."]
+        ids.append(m["id"])
+    if len(set(ids)) != len(ids):
+        errors.append("IDs de máscaras duplicados.")
+    for i, m in enumerate(masks):
+        for other in masks[i+1:]:
+            if overlap(m["roi"], other["roi"]):
+                errors.append(f"Máscaras sobrepostas: {m['id']} / {other['id']}.")
+    names, patterns = set(), set()
+    for c in checks:
+        if not isinstance(c, dict) or not isinstance(c.get("states"), dict):
+            return ["CHECK inválido."]
+        name = str(c.get("name", "")).strip()
+        if not name or name.casefold() in names:
+            errors.append("Nomes de CHECK vazios ou repetidos.")
+        names.add(name.casefold())
+        states = c["states"]
+        pattern = tuple(states.get(mid) for mid in ids)
+        if set(states) != set(ids) or any(s not in (ON, OFF) for s in pattern):
+            errors.append(f"{name}: configure TODOS os segmentos.")
+        elif ON not in pattern:
+            errors.append(f"{name}: deve conter pelo menos um ACESO; placa OFF não é CHECK.")
+        elif pattern in patterns:
+            errors.append(f"{name}: padrão idêntico a outro CHECK.")
+        patterns.add(pattern)
+        ms = c.get("stable_ms", 300)
+        if type(ms) is not int or not 200 <= ms <= 5000:
+            errors.append(f"{name}: estabilidade fora de 200–5000 ms.")
+    for m in masks:
+        if bounds(plan, m) is None:
+            errors.append(f"{m['id']}: falta par ON/OFF separado (mínimo {MIN_GAP:g} níveis V).")
+    return errors
+
+
+class Sequence:
+    """Single decision owner. Exact stable match advances; confirmed mismatch rejects."""
+    def __init__(self, plan):
+        errors = validate(plan)
+        if errors:
+            raise ValueError("\n".join(errors))
+        self.plan = deepcopy(plan)
+        self.ids = tuple(m["id"] for m in self.plan["masks"])
+        self.limits = {m["id"]: bounds(self.plan, m) for m in self.plan["masks"]}
+        self.index = 0
+        self.results = ["PENDENTE"] * len(self.plan["checks"])
+        self.status = "ARMAR_OFF"
+        self.confirmed = False
+        self.last_token = None
+        self.last_time = None
+        self.pattern = None
+        self.since = None
+        self.count = 0
+        self.failed = []
+        self.observed = {}
+
+    @property
+    def terminal(self):
+        return self.status in ("OK", "NG", "CANCELADO")
+
+    @property
+    def current(self):
+        return None if self.terminal else self.plan["checks"][self.index]
+
+    def reset_stability(self):
+        self.pattern = self.since = None
+        self.count = 0
+
+    def missing(self):
+        if not self.terminal:
+            self.reset_stability()
+            self.confirmed = False
+            self.observed = {}
+
+    def confirm_phase(self):
+        if self.status == "AGUARDANDO":
+            self.confirmed = True
+            self.last_time = None
+            self.reset_stability()
+
+    def cancel(self):
+        if not self.terminal:
+            self.status = "CANCELADO"
+            self.confirmed = False
+
+    def feed(self, token, now, readings):
+        if self.terminal or token == self.last_token:
+            return
+        if self.last_time is not None and (now <= self.last_time or now - self.last_time > .65):
+            self.missing()
+        self.last_token, self.last_time = token, now
+        self.observed = {mid: classify(readings.get(mid), self.limits[mid]) for mid in self.ids}
+        pattern = tuple(self.observed[mid] for mid in self.ids)
+        if pattern != self.pattern:
+            self.pattern, self.since, self.count = pattern, now, 1
+        else:
+            self.count += 1
+        duration = .30 if self.status == "ARMAR_OFF" else self.current["stable_ms"]/1000
+        if self.count < 3 or now - self.since + 1e-9 < duration:
+            return
+        if self.status == "ARMAR_OFF":
+            if all(state == OFF for state in pattern):
+                self.status = "AGUARDANDO"
+                self.reset_stability()
+            return
+        expected = self.current["states"]
+        target = tuple(expected[mid] for mid in self.ids)
+        if pattern == target:
+            self.results[self.index] = "OK"
+            self.index += 1
+            self.confirmed = False
+            self.reset_stability()
+            if self.index == len(self.results):
+                self.status = "OK"
+            return
+        # A previous correct phase, an OFF board or a different pattern must
+        # never produce a rejection merely because we are waiting.
+        # Operator confirmation identifies the physical phase, not its result.
+        if self.confirmed:
+            failures = [(mid, expected[mid], self.observed[mid])
+                        for mid in self.ids
+                        if self.observed[mid] != UNKNOWN and self.observed[mid] != expected[mid]]
+            if failures:
+                self.failed = failures
+                self.results[self.index] = "NG"
+                self.status = "NG"
+            # Uncertain segments never count toward OK or invent a defect.

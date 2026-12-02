@@ -9,3 +9,5 @@ Não selecionar câmera integrada/virtual conhecida; quando a origem for ambígu
 Não fazer I/O pesado em loops de renderização. Não introduzir filas de frames ilimitadas, workers ou timers sem necessidade.
 Preserve a proporção e o frame original para futuras análises. Não armazenar imagens industriais no Git.
 Adicione testes para mudanças de comportamento; reporte limites de validação física.
+
+CHECKS: todos os IDs devem ter estado esperado ON/OFF; não ignorar segmentos nem aprovar por maioria. Incerteza não é OK. Não inferir presença, energia ou fase exclusivamente de ausência de luz. Sem sincronização independente, NG requer confirmação supervisionada da fase. Não liberar produção por testes sintéticos.

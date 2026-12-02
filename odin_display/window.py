@@ -1,4 +1,4 @@
-"""Full-screen operator interface; no inspection logic."""
+"""Full-screen operator interface and composition."""
 from PyQt6.QtCore import QSettings, Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from datetime import datetime
@@ -11,6 +11,9 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from .preview import LivePreview
 from .camera_settings import CameraSettingsDialog
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
+from .checks import new_plan
+from .check_editor import CheckEditor
+from .inspection_panel import InspectionPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -101,6 +104,10 @@ class MainWindow(QMainWindow):
         for button in self._camera_buttons:
             button.setEnabled(False)
             tools.addWidget(button)
+        self.check_button = QPushButton("Configurar CHECKS")
+        self.check_button.clicked.connect(self._configure_checks)
+        self.check_button.setEnabled(False)
+        tools.addWidget(self.check_button)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -119,6 +126,9 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
         layout.addWidget(viewport, 1)
+        self.inspection = InspectionPanel(self._load_checks, self._inspection_snapshot, self._inspection_key)
+        self.inspection.running_changed.connect(self._inspection_lock)
+        layout.addWidget(self.inspection)
 
         footer = QHBoxLayout()
         self.status = QLabel("Inicializando…")
@@ -153,6 +163,7 @@ class MainWindow(QMainWindow):
         self._listed = candidates(devices)
         active = self.camera.active_id
         if active and not any(d.id == active for d in self._listed):
+            self.inspection.set_available(False)
             self.camera.close()
             self._timeout.stop()
             active = None
@@ -181,9 +192,11 @@ class MainWindow(QMainWindow):
             self._show_status("Aguardando câmera USB externa. Conecte o dispositivo.")
 
     def _selection_changed(self):
-        self.open_button.setEnabled(bool(self.combo.currentData()))
+        self.open_button.setEnabled(bool(self.combo.currentData()) and not (hasattr(self, "inspection") and self.inspection.running))
 
     def _open_selected(self):
+        if self.inspection.running:
+            return
         device_id = self.combo.currentData()
         if not device_id or not any(d.id == device_id for d in self._listed):
             return
@@ -200,6 +213,8 @@ class MainWindow(QMainWindow):
 
     def _show_status(self, message):
         self._cancel_roi()
+        self.inspection.set_available(False)
+        self.check_button.setEnabled(False)
         for button in self._camera_buttons:
             button.setEnabled(False)
         self.status.setText(message)
@@ -214,11 +229,14 @@ class MainWindow(QMainWindow):
         previous_size = self._roi_size
         self._roi_size = (width, height)
         if previous_size is not None and previous_size != self._roi_size:
+            self.inspection.cancel()
             self._reset_roi()
         self._format = self.camera.requested_format
         self._save_profile()
         for button in self._camera_buttons:
-            button.setEnabled(True)
+            button.setEnabled(not self.inspection.running)
+        self.check_button.setEnabled(not self.inspection.running)
+        self.inspection.set_available(True)
         self.stack.setCurrentWidget(self.video)
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -240,6 +258,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._closing = True
+        self.inspection.cancel()
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)
@@ -282,6 +301,8 @@ class MainWindow(QMainWindow):
             self._cancel_roi()
             return
         self.video.begin_selection()
+        self.check_button.setEnabled(False)
+        self.inspection.set_available(False)
         self.roi_button.setText("Cancelar recorte")
         self.photo_button.setEnabled(False)
         self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
@@ -291,6 +312,8 @@ class MainWindow(QMainWindow):
             self.video.end_selection()
             self.roi_button.setText("Selecionar recorte")
             self.photo_button.setEnabled(bool(self.camera.active_id))
+            self.check_button.setEnabled(bool(self.camera.active_id))
+            self.inspection.set_available(bool(self.camera.active_id))
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):
@@ -306,8 +329,10 @@ class MainWindow(QMainWindow):
         self.video.update()
 
     def _configure(self):
-        if self.camera.active_id:
+        if self.camera.active_id and not self.inspection.running:
             CameraSettingsDialog(self.camera, self._apply_format, self).exec()
+            # Driver settings can change photometry; invalidate prior calibrations for this profile.
+            self._invalidate_calibration()
 
     def _apply_format(self, key):
         device_id = self.camera.active_id
@@ -345,3 +370,68 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Captura", f"Original salvo em {full_path}; falha ao salvar o recorte.")
             return
         self.status.setText(f"Foto salva: {roi_path.name} + original")
+
+    def _inspection_key(self):
+        if not self.camera.active_id or self._roi_size is None or self.video.selecting:
+            return None
+        data = [self.camera.active_id, self._roi_size, self.camera.requested_format,
+                self.video.rotation, list(self.video.roi)]
+        return "inspection/" + hashlib.sha256(json.dumps(data).encode("utf-8")).hexdigest()
+
+    def _load_checks(self):
+        key = self._inspection_key()
+        if not key:
+            return new_plan()
+        try:
+            plan = json.loads(str(self._settings.value(key, "{}")))
+            if isinstance(plan,dict) and plan.get("version") == 1 and isinstance(plan.get("masks"),list) and isinstance(plan.get("checks"),list):
+                return plan
+        except (ValueError,TypeError):
+            pass
+        return new_plan()
+
+    def _inspection_snapshot(self):
+        image = self.camera.latest_image(max_age=.5)
+        if image is None or self._inspection_key() is None:
+            return None
+        return self.camera.frame_id, judgment_image(image,self.video.rotation,self.video.roi)
+
+    def _configure_checks(self):
+        if self.inspection.running:
+            return
+        key = self._inspection_key()
+        frame = self._inspection_snapshot()
+        if key is None or frame is None:
+            QMessageBox.warning(self,"CHECKS","Aguarde um frame recente.")
+            return
+        def snapshot():
+            value = self._inspection_snapshot() if key == self._inspection_key() else None
+            return value[1] if value is not None else None
+        editor = CheckEditor(self._load_checks(),snapshot,frame[1],self)
+        if editor.exec() == editor.DialogCode.Accepted:
+            if key != self._inspection_key():
+                QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
+                return
+            self._settings.setValue(key,json.dumps(editor.plan))
+            self.status.setText("Configuração CHECKS salva localmente.")
+
+    def _invalidate_calibration(self):
+        key = self._inspection_key()
+        if key is None:
+            return
+        plan = self._load_checks()
+        for m in plan["masks"]:
+            m["manual"] = {}
+        for c in plan["checks"]:
+            c["reference"] = {}
+        if plan["masks"]:
+            self._settings.setValue(key,json.dumps(plan))
+            self.status.setText("Configurações de câmera revisadas; recalibre os CHECKS.")
+
+    def _inspection_lock(self, running):
+        active = bool(self.camera.active_id) and not self.video.selecting
+        for button in self._camera_buttons:
+            button.setEnabled(active and not running)
+        self.check_button.setEnabled(active and not running)
+        self.combo.setEnabled(not running)
+        self._selection_changed()

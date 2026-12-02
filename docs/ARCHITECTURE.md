@@ -1,4 +1,4 @@
-# Arquitetura — etapas 1 e 2
+# Arquitetura — etapas 1 a 3
 
 - main.py: composição e ciclo de vida da aplicação PyQt6 (Qt 6).
 - odin_display/camera_policy.py: classificação por metadados e escolha automática, sem dependência Qt.
@@ -12,4 +12,14 @@
 Fluxo: janela visível → enumeração → decisão por identidade → abertura de um dispositivo → primeiro frame → prévia. Mudanças da lista de dispositivos são sinalizadas por QMediaDevices. Fechamento/desconexão libera a sessão. Não se usa índice OpenCV. O formato é automático por padrão ou explicitamente escolhido entre formatos anunciados pelo driver.
 A Qt pode reportar posição desconhecida e nomes genéricos; a seleção é conservadora e o operador pode confirmar um candidato ambíguo. O indício de desktop sem bateria não é prova absoluta. Não há detecção universal de USB externo pelo nome/VID/PID.
 
-Perfil por câmera: rotação, ROI normalizada, resolução observada e formato, em QSettings. Rotação/mudança de formato invalida ROI; mudança na resolução também. Captura manual usa um frame recente congelado antes do diálogo e salva duas imagens PNG sem sobreposição. A renderização e a futura análise compartilham o mesmo sistema de coordenadas; sem classificação nesta etapa.
+Perfil por câmera: rotação, ROI normalizada, resolução observada e formato, em QSettings. Rotação/mudança de formato invalida ROI; mudança na resolução também. Captura manual usa um frame recente congelado antes do diálogo e salva duas imagens PNG sem sobreposição. A renderização e a futura análise compartilham o mesmo sistema de coordenadas; sem classificação da prévia.
+
+## CHECKS — etapa 3
+
+- checks.py: modelo de configuração puro, calibração same-mask, validação estrita e máquina de estados única. A identificação do CHECK é limitada ao padrão esperado atual; não se presume presença/energia por imagem apagada.
+- segment_reader.py: lê apenas a imagem de julgamento nativa. Amostra até 24×24 pixels por máscara (V=max RGB), quantis 10/90; intervalo OFF/ON baseado em referências rotuladas, faixa incerta conservadora. Não usa brilho global nem contagem majoritária.
+- check_editor.py: editor de máscaras retangulares comuns, sequência ordenável, estados explícitos, referências CHECK e individuais. Salva rascunhos, sem aprovação implícita.
+- inspection_panel.py: único timer de amostragem (100 ms, somente durante inspeção) consome frame mais recente e seu ID monotônico, não uma fila. Estabilidade exige 3+ frames distintos e duração configurada; falta de frame cancela estabilidade/confirmação. UI bloqueia mudanças de geometria durante inspeção.
+- QSettings: perfil de inspeção por câmera/resolução/format/rotação/ROI. Nenhum dado industrial no Git.
+
+ARMAR_OFF → AGUARDANDO CHECK atual → OK de cada CHECK ou NG terminal confirmado. Não há aprovação parcial. NG depende da confirmação humana da fase, porque o padrão observado não fornece evidência independente da transição. OFF inicial é armamento, não comprovação de presença. Cancelamento e incerteza não geram OK. Não há controle da placa, temporização de protocolo ou rastreamento. Validação física supervisionada é obrigatória antes de qualquer uso produtivo.

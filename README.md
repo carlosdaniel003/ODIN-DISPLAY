@@ -40,6 +40,18 @@ Por padrão, a resolução é escolhida pelo driver. É possível selecionar um 
 - Tirar foto: congela o último frame recente antes do diálogo de pasta. Salva PNG ORIGINAL (frame decodificado inteiro, sem rotação adicional) e PNG RECORTE (rotação e ROI aplicadas, resolução nativa). Nenhuma foto é enviada ao GitHub.
 - O recorte é registrado em coordenadas normalizadas do frame orientado, por câmera. Uma mudança na resolução real invalida o recorte anterior. Não há julgamento OK/NG nesta etapa.
 
+## Etapa 3 — configuração de CHECKS e inspeção supervisionada
+
+1. Fixe a câmera e a placa, selecione o recorte e ajuste foco/exposição antes de calibrar.
+2. Abra Configurar CHECKS. Desenhe retângulos no núcleo de todos os segmentos físicos (sem sobreposição). Adicione os CHECKS na ordem real (ex.: HI, BLUE, USB, FM, AUX).
+3. Defina ACESO/APAGADO para cada máscara em cada CHECK; não existe IGNORAR. Configure a estabilidade (200–5000 ms; padrão 300 ms e mínimo de 3 frames distintos).
+4. Em uma placa fisicamente correta, coloque cada CHECK e clique Capturar referência CHECK; confirme a condição antes da captura. Se faltar ON ou OFF de alguma máscara, selecione-a e capture a referência individual correspondente. As referências guardam estatísticas locais V (quantis 10/90); exigem separação mínima de 35 níveis entre OFF e ON. Não são redes neurais.
+5. Salve o rascunho. A inspeção só inicia com todos os estados e calibrações válidos, padrões distintos e pelo menos um ON por CHECK.
+6. Clique Iniciar sequência com placa desligada e posicionada. Aguarde o armamento OFF estável, ligue a placa e percorra as fases na ordem. O CHECK atual avança apenas com correspondência integral estável. Todos os CHECKS OK = placa OK.
+7. Quando a fase estiver fisicamente confirmada mas houver defeito, clique Confirmar fase atual. Depois de novas leituras estáveis, qualquer divergência ON/OFF comprovada = NG terminal. Sem confirmação não há NG automático por transição/atraso; INCERTO nunca aprova. Não há prazo que transforme ausência de evidência em defeito.
+
+Configuração local por identidade da câmera, resolução, formato, rotação e ROI. Alterações de geometria exigem perfil correspondente; abrir configurações de câmera invalida calibrações do perfil ativo por segurança. Câmera fixa, placa imóvel e operação supervisionada obrigatórias. Não há presença, energia independente, rastreamento, identificação independente da fase ou sincronização elétrica. Um defeito que imite exatamente outro padrão pode ser indistinguível por visão dos segmentos. Não homologado para produção automática. A câmera integrada conhecida segue bloqueada.
+
 ## Executar pelo VS Code
 
 Instale as extensões Python e Python Debugger da Microsoft. Abra a pasta do repositório.
@@ -60,4 +72,4 @@ Validação física necessária: desktop com uma câmera USB; notebook com câme
 
 ## Escopo
 
-Somente interface, vídeo, configurações de câmera, ROI e captura local manual. Sem CHECKS, máscaras, IA, OK/NG ou comunicação industrial. Próxima etapa somente após autorização do operador. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).
+Interface, câmera, ROI, captura manual, configuração de CHECKS e inspeção fotométrica supervisionada. Sem IA, rastreamento ou comunicação industrial. Próxima etapa somente após autorização do operador. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).

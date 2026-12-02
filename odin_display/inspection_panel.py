@@ -1,0 +1,154 @@
+"""Supervised sequential inspection; one bounded sampling timer while active."""
+import time
+
+from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
+
+from .checks import ON, OFF, UNKNOWN, Sequence, validate
+from .segment_reader import read_segments
+
+
+class InspectionPanel(QGroupBox):
+    running_changed = pyqtSignal(bool)
+
+    def __init__(self, load_plan, snapshot, geometry_key, parent=None):
+        super().__init__("INSPEÇÃO DISPLAY", parent)
+        self.load_plan = load_plan
+        self.snapshot = snapshot
+        self.geometry_key = geometry_key
+        self.sequence = None
+        self.key = None
+        self.available = False
+        layout = QVBoxLayout(self)
+        bar = QHBoxLayout()
+        self.start_button = QPushButton("Iniciar sequência")
+        self.start_button.clicked.connect(self.start)
+        self.confirm_button = QPushButton("Confirmar fase atual")
+        self.confirm_button.clicked.connect(self.confirm)
+        self.stop_button = QPushButton("Cancelar")
+        self.stop_button.clicked.connect(self.cancel)
+        self.verdict = QLabel("SEM INSPEÇÃO")
+        for b in (self.start_button,self.confirm_button,self.stop_button,self.verdict):
+            bar.addWidget(b)
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.progress = QLabel("Configure máscaras e CHECKS antes de iniciar.")
+        self.progress.setWordWrap(True)
+        layout.addWidget(self.progress)
+        self.detail = QLabel("")
+        self.detail.setWordWrap(True)
+        layout.addWidget(self.detail)
+        self.timer = QTimer(self)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.tick)
+        self._buttons()
+
+    @property
+    def running(self):
+        return self.sequence is not None and not self.sequence.terminal
+
+    def set_available(self, available):
+        self.available = bool(available)
+        if not available and self.running:
+            self.cancel()
+        self._buttons()
+
+    def _buttons(self):
+        self.start_button.setEnabled(self.available and not self.running)
+        self.confirm_button.setEnabled(self.running and self.sequence.status == "AGUARDANDO" and not self.sequence.confirmed)
+        self.stop_button.setEnabled(self.running)
+
+    def start(self):
+        if not self.available or self.running:
+            return
+        plan = self.load_plan()
+        errors = validate(plan)
+        if errors:
+            QMessageBox.warning(self, "Configuração incompleta", "\n".join(errors))
+            return
+        self.key = self.geometry_key()
+        if self.key is None:
+            return
+        self.sequence = Sequence(plan)
+        self.running_changed.emit(True)
+        self.timer.start()
+        self.render()
+
+    def confirm(self):
+        if not self.running:
+            return
+        name = self.sequence.current["name"] if self.sequence.current else ""
+        self.timer.stop()
+        try:
+            answer = QMessageBox.question(self, "Confirmar fase", f"Confirma que a placa está energizada, alinhada e na fase {name}, mesmo se houver defeito?")
+            if self.running:
+                self.sequence.missing()
+                if answer == QMessageBox.StandardButton.Yes and self.key == self.geometry_key():
+                    self.sequence.confirm_phase()
+        finally:
+            if self.running:
+                self.timer.start()
+        self.render()
+
+    def cancel(self):
+        if self.running:
+            self.sequence.cancel()
+            self.finish()
+        self._buttons()
+
+    def finish(self):
+        self.timer.stop()
+        self.running_changed.emit(False)
+        self.render()
+
+    def tick(self):
+        if not self.running:
+            return
+        if self.key != self.geometry_key():
+            self.cancel()
+            return
+        frame = self.snapshot()
+        if frame is None:
+            self.sequence.missing()
+            self.render()
+            return
+        token, image = frame
+        if token == self.sequence.last_token:
+            return
+        readings = read_segments(image,self.sequence.plan["masks"])
+        self.sequence.feed(token,time.monotonic(),readings)
+        if self.sequence.terminal:
+            self.finish()
+        else:
+            self.render()
+
+    def render(self):
+        s = self.sequence
+        if s is None:
+            self._buttons()
+            return
+        if s.status in ("OK","NG"):
+            color = "#22c55e" if s.status == "OK" else "#f87171"
+            self.verdict.setText(s.status)
+        else:
+            color = "#fbbf24"
+            self.verdict.setText("CANCELADO" if s.status == "CANCELADO" else "EM INSPEÇÃO")
+        self.verdict.setStyleSheet(f"font-size:24px;font-weight:700;color:{color}")
+        self.progress.setText("  |  ".join(f"{c['name']}: {r}" for c,r in zip(s.plan["checks"],s.results)))
+        if s.status == "ARMAR_OFF":
+            detail = "Aguardando todos os segmentos APAGADOS. Posicione a placa desligada e depois ligue."
+        elif s.status == "AGUARDANDO":
+            expected = s.current["states"]
+            correct = sum(s.observed.get(mid) == value for mid,value in expected.items())
+            unknown = sum(s.observed.get(mid,UNKNOWN) == UNKNOWN for mid in expected)
+            detail = f"Aguardando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
+            detail += " | Fase confirmada; avaliando estabilidade." if s.confirmed else " | Se houver defeito, confirme a fase atual."
+        elif s.status == "NG":
+            words = {ON:"ACESO",OFF:"APAGADO"}
+            detail = "; ".join(f"{mid}: esperado {words[e]}, observado {words[o]}" for mid,e,o in s.failed)
+        elif s.status == "OK":
+            detail = "Todos os CHECKS integralmente conformes."
+        else:
+            detail = "Inspeção interrompida. Nenhuma aprovação emitida."
+        self.detail.setText(detail)
+        self._buttons()

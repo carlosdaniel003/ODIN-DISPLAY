@@ -56,6 +56,11 @@ class CameraSession(QObject):
         self._latest = None
         self._received_at = 0.0
         self._format_key = ""
+        self._frame_id = 0
+
+    @property
+    def frame_id(self):
+        return self._frame_id
 
     @property
     def active_id(self):
@@ -97,6 +102,7 @@ class CameraSession(QObject):
         if self._camera is None or self.sender() is not self._sink or not frame.isValid():
             return
         self._latest = QVideoFrame(frame)
+        self._frame_id += 1
         self._received_at = time.monotonic()
         size = (frame.width(), frame.height())
         if size != self._last_size:
