@@ -30,7 +30,15 @@ py -3.11 -m venv .venv
 
 Se Python 3.11 não estiver instalado, use `py -3.12` na criação do ambiente.
 Se a câmera estiver ocupada, feche o software que a utiliza e clique em Abrir câmera.
-A resolução de captura é escolhida pelo driver nesta etapa; nenhuma resolução é forçada antes do primeiro frame.
+Por padrão, a resolução é escolhida pelo driver. É possível selecionar um formato anunciado pela câmera na barra de configurações.
+
+## Etapa 2 — câmera, recorte e fotografia
+
+- Configurações da câmera: escolha de formato (resolução, faixa de FPS e pixel format), foco automático/manual e compensação de exposição quando suportados. O formato solicitado é salvo por dispositivo; controles físicos de foco e exposição são da sessão atual. O FPS listado é anunciado, não medido.
+- Girar −90° / +90°: orientação persistente por câmera, sem modificar o frame original. Ao girar ou trocar o formato, o recorte é redefinido para evitar deslocamento de coordenadas.
+- Selecionar recorte: abre a imagem inteira, arraste um retângulo; soltar confirma e amplia a área. ESC, botão direito ou Cancelar recorte cancela. Imagem inteira redefine o zoom.
+- Tirar foto: congela o último frame recente antes do diálogo de pasta. Salva PNG ORIGINAL (frame decodificado inteiro, sem rotação adicional) e PNG RECORTE (rotação e ROI aplicadas, resolução nativa). Nenhuma foto é enviada ao GitHub.
+- O recorte é registrado em coordenadas normalizadas do frame orientado, por câmera. Uma mudança na resolução real invalida o recorte anterior. Não há julgamento OK/NG nesta etapa.
 
 ## Executar pelo VS Code
 
@@ -52,4 +60,4 @@ Validação física necessária: desktop com uma câmera USB; notebook com câme
 
 ## Escopo
 
-Somente interface e vídeo. Sem CHECKS, máscaras, IA, OK/NG, comunicação industrial ou persistência de fotografias. Próxima etapa somente após autorização do operador. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).
+Somente interface, vídeo, configurações de câmera, ROI e captura local manual. Sem CHECKS, máscaras, IA, OK/NG ou comunicação industrial. Próxima etapa somente após autorização do operador. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).

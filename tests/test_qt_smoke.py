@@ -23,7 +23,8 @@ class QtSmokeTests(unittest.TestCase):
                 self.assertEqual(window.windowTitle(), "ODIN DISPLAY")
                 self.assertIsNone(window.camera.active_id)
                 self.assertFalse(window.open_button.isEnabled())
-                self.assertIsNotNone(window.video.videoSink())
+                self.assertIs(window.video.camera, window.camera)
+                self.assertFalse(window.photo_button.isEnabled())
                 self.assertIn("USB", window.status.text())
             finally:
                 window.close()

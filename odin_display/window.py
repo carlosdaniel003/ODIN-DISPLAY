@@ -1,7 +1,16 @@
 """Full-screen operator interface; no inspection logic."""
 from PyQt6.QtCore import QSettings, Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtMultimediaWidgets import QVideoWidget
+from datetime import datetime
+from pathlib import Path
+import hashlib
+import json
+
+from PyQt6.QtCore import QStandardPaths
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from .preview import LivePreview
+from .camera_settings import CameraSettingsDialog
+from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -36,6 +45,9 @@ class MainWindow(QMainWindow):
         self._desktop = desktop_hint()
         self._listed = []
         self._closing = False
+        self._profile_id = None
+        self._roi_size = None
+        self._format = ""
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -70,11 +82,34 @@ class MainWindow(QMainWindow):
             header.addWidget(widget)
         layout.addLayout(header)
 
+        tools = QHBoxLayout()
+        self.config_button = QPushButton("Configurações da câmera")
+        self.config_button.clicked.connect(self._configure)
+        self.rotate_left = QPushButton("Girar −90°")
+        self.rotate_left.clicked.connect(lambda: self._rotate(-90))
+        self.rotate_right = QPushButton("Girar +90°")
+        self.rotate_right.clicked.connect(lambda: self._rotate(90))
+        self.roi_button = QPushButton("Selecionar recorte")
+        self.roi_button.clicked.connect(self._select_roi)
+        self.reset_button = QPushButton("Imagem inteira")
+        self.reset_button.clicked.connect(self._reset_roi)
+        self.photo_button = QPushButton("Tirar foto")
+        self.photo_button.setObjectName("open")
+        self.photo_button.clicked.connect(self._take_photo)
+        self._camera_buttons = (self.config_button, self.rotate_left, self.rotate_right,
+                                self.roi_button, self.reset_button, self.photo_button)
+        for button in self._camera_buttons:
+            button.setEnabled(False)
+            tools.addWidget(button)
+        tools.addStretch()
+        layout.addLayout(tools)
+
         viewport = QWidget()
         self.stack = QStackedLayout(viewport)
         self.stack.setContentsMargins(0, 0, 0, 0)
-        self.video = QVideoWidget()
-        self.video.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.video = LivePreview()
+        self.video.roi_selected.connect(self._apply_roi)
+        self.video.selection_cancelled.connect(self._cancel_roi)
         self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.placeholder = QLabel("PROCURANDO CÂMERA USB…")
         self.placeholder.setObjectName("placeholder")
@@ -94,7 +129,9 @@ class MainWindow(QMainWindow):
         footer.addWidget(self.details)
         layout.addLayout(footer)
 
-        self.camera = CameraSession(self.video, self)
+        self.camera = CameraSession(self)
+        self.video.camera = self.camera
+        self.camera.frame_changed.connect(self.video.update)
         self.camera.devices_changed.connect(self.refresh)
         self.camera.status_changed.connect(self._show_status)
         self.camera.frame_ready.connect(self._show_frame)
@@ -119,6 +156,7 @@ class MainWindow(QMainWindow):
             self.camera.close()
             self._timeout.stop()
             active = None
+            self._cancel_roi()
         saved = str(self._settings.value("camera/preferred_id", "") or "")
         target = None
         if not active:
@@ -155,11 +193,15 @@ class MainWindow(QMainWindow):
     def _start(self, device_id):
         if self.camera.active_id == device_id:
             return
+        self._load_profile(device_id)
         self._timeout.start()
-        if not self.camera.open(device_id):
+        if not self.camera.open(device_id, self._format):
             self._timeout.stop()
 
     def _show_status(self, message):
+        self._cancel_roi()
+        for button in self._camera_buttons:
+            button.setEnabled(False)
         self.status.setText(message)
         self.placeholder.setText(message)
         self.stack.setCurrentWidget(self.placeholder)
@@ -169,6 +211,11 @@ class MainWindow(QMainWindow):
 
     def _show_frame(self, width, height, elapsed):
         self._timeout.stop()
+        if self._roi_size is not None and self._roi_size != (width, height):
+            self._reset_roi()
+        self._roi_size = (width, height)
+        for button in self._camera_buttons:
+            button.setEnabled(True)
         self.stack.setCurrentWidget(self.video)
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -180,6 +227,9 @@ class MainWindow(QMainWindow):
         self._show_status("Sem imagem da câmera. Verifique a conexão e tente abrir novamente.")
 
     def _toggle_fullscreen(self):
+        if self.video.selecting:
+            self._cancel_roi()
+            return
         if self.isFullScreen():
             self.showNormal()
         else:
@@ -190,3 +240,105 @@ class MainWindow(QMainWindow):
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)
+
+    def _profile_key(self):
+        return "camera/profiles/" + hashlib.sha256(self._profile_id.encode("utf-8")).hexdigest()
+
+    def _load_profile(self, device_id):
+        self._profile_id = device_id
+        self.video.end_selection()
+        try:
+            values = json.loads(str(self._settings.value(self._profile_key(), "{}")))
+            rotation = int(values.get("rotation", 0))
+            self.video.rotation = rotation if rotation in (0, 90, 180, 270) else 0
+            self.video.roi = normalize_roi(values.get("roi", FULL_ROI))
+            size = values.get("size")
+            self._roi_size = tuple(size) if isinstance(size, list) and len(size) == 2 else None
+            self._format = str(values.get("format", ""))
+        except (ValueError, TypeError, AttributeError):
+            self.video.rotation, self.video.roi = 0, FULL_ROI
+            self._roi_size, self._format = None, ""
+
+    def _save_profile(self):
+        if self._profile_id:
+            self._settings.setValue(self._profile_key(), json.dumps({
+                "rotation": self.video.rotation, "roi": self.video.roi,
+                "size": self._roi_size, "format": self._format,
+            }))
+
+    def _rotate(self, degrees):
+        self._cancel_roi()
+        self.video.rotation = (self.video.rotation + degrees) % 360
+        self.video.roi = FULL_ROI
+        self._save_profile()
+        self.video.update()
+        self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
+
+    def _select_roi(self):
+        if self.video.selecting:
+            self._cancel_roi()
+            return
+        self.video.begin_selection()
+        self.roi_button.setText("Cancelar recorte")
+        self.photo_button.setEnabled(False)
+        self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
+
+    def _cancel_roi(self):
+        if self.video.selecting:
+            self.video.end_selection()
+            self.roi_button.setText("Selecionar recorte")
+            self.photo_button.setEnabled(bool(self.camera.active_id))
+            self.status.setText("Seleção de recorte encerrada")
+
+    def _apply_roi(self, roi):
+        self.video.roi = normalize_roi(roi)
+        self._cancel_roi()
+        self._save_profile()
+        self.status.setText("Recorte salvo | Exibindo área de julgamento")
+
+    def _reset_roi(self):
+        self._cancel_roi()
+        self.video.roi = FULL_ROI
+        self._save_profile()
+        self.video.update()
+
+    def _configure(self):
+        if self.camera.active_id:
+            CameraSettingsDialog(self.camera, self._apply_format, self).exec()
+
+    def _apply_format(self, key):
+        device_id = self.camera.active_id
+        if not device_id or key == self.camera.requested_format:
+            return
+        self._format = key
+        self._roi_size = None
+        self._reset_roi()
+        self.camera.close()
+        self._timeout.start()
+        if not self.camera.open(device_id, key):
+            self._timeout.stop()
+
+    def _take_photo(self):
+        if self.video.selecting:
+            return
+        original = self.camera.latest_image(max_age=1.0)
+        if original is None:
+            QMessageBox.warning(self, "Captura", "Não há frame recente da câmera.")
+            return
+        # Freeze both images from precisely the same frame before any dialog.
+        cropped = judgment_image(original, self.video.rotation, self.video.roi)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        default = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        folder = QFileDialog.getExistingDirectory(self, "Salvar fotografia e original", default)
+        if not folder:
+            return
+        base = Path(folder) / ("ODIN_" + stamp)
+        full_path = base.with_name(base.name + "_ORIGINAL.png")
+        roi_path = base.with_name(base.name + "_RECORTE.png")
+        if not original.save(str(full_path), "PNG"):
+            QMessageBox.warning(self, "Captura", "Falha ao salvar a imagem original.")
+            return
+        if not cropped.save(str(roi_path), "PNG"):
+            QMessageBox.warning(self, "Captura", f"Original salvo em {full_path}; falha ao salvar o recorte.")
+            return
+        self.status.setText(f"Foto salva: {roi_path.name} + original")

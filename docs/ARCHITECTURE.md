@@ -1,10 +1,15 @@
-# Arquitetura — etapa 1
+# Arquitetura — etapas 1 e 2
 
 - main.py: composição e ciclo de vida da aplicação PyQt6 (Qt 6).
 - odin_display/camera_policy.py: classificação por metadados e escolha automática, sem dependência Qt.
-- odin_display/camera.py: adaptação de QMediaDevices, QCamera e QMediaCaptureSession; único proprietário da captura. O Qt Multimedia via PyQt6 entrega vídeo diretamente ao QVideoWidget e notifica chegada de frames pelo QVideoSink. Não existe loop Python de leitura ou cópia de frames.
+- odin_display/camera.py: adaptação de QMediaDevices, QCamera e QMediaCaptureSession; único proprietário da captura. O QVideoSink entrega frames ao único CameraSession, que retém somente a última referência QVideoFrame. A prévia solicita a imagem mais recente em paintEvent; update() permite coalescer repaints. Não há loop de leitura, fila Python ou segunda câmera. A conversão/rotação em CPU na pintura deve ser medida no equipamento.
 - odin_display/window.py: apresentação fullscreen e seleção explícita, estado da interface e preferências locais via QSettings.
-- tests/: testes da política independente de hardware.
+- preview.py: desenho da imagem com proporção preservada e seleção do retângulo com mouse.
+- view_geometry.py: transformação única de rotação/ROI, mapeamento de letterbox e recorte em pixels nativos. A mesma função judgment_image serve para captura e futuro julgamento.
+- camera_settings.py: diálogo de formatos e controles nativos suportados.
+- tests/: seleção de câmera, inicialização Qt e geometria de recorte.
 
-Fluxo: janela visível → enumeração → decisão por identidade → abertura de um dispositivo → primeiro frame → prévia. Mudanças da lista de dispositivos são sinalizadas por QMediaDevices. Fechamento/desconexão libera a sessão. Não se usa índice OpenCV nem se negocia resolução explicitamente antes de abrir.
+Fluxo: janela visível → enumeração → decisão por identidade → abertura de um dispositivo → primeiro frame → prévia. Mudanças da lista de dispositivos são sinalizadas por QMediaDevices. Fechamento/desconexão libera a sessão. Não se usa índice OpenCV. O formato é automático por padrão ou explicitamente escolhido entre formatos anunciados pelo driver.
 A Qt pode reportar posição desconhecida e nomes genéricos; a seleção é conservadora e o operador pode confirmar um candidato ambíguo. O indício de desktop sem bateria não é prova absoluta. Não há detecção universal de USB externo pelo nome/VID/PID.
+
+Perfil por câmera: rotação, ROI normalizada, resolução observada e formato, em QSettings. Rotação/mudança de formato invalida ROI; mudança na resolução também. Captura manual usa um frame recente congelado antes do diálogo e salva duas imagens PNG sem sobreposição. A renderização e a futura análise compartilham o mesmo sistema de coordenadas; sem classificação nesta etapa.
