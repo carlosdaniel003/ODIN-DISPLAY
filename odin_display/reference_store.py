@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 
 def image_key(data):
@@ -32,20 +32,23 @@ class ReferenceStore:
     def load(self, include_images=False):
         if not self.path.exists():
             return None, {}
-        with ZipFile(self.path, "r") as archive:
-            plan = json.loads(archive.read("plan.json"))
-            keys = referenced_images(plan)
-            images = {}
-            for key in keys:
-                name = f"images/{key}.png"
-                # Missing photo must not silently masquerade as a saved reference.
-                if name not in archive.namelist():
-                    raise ValueError("Foto de referência ausente no arquivo local.")
-                if include_images:
-                    data = archive.read(name)
-                    if image_key(data) != key:
-                        raise ValueError("Foto de referência corrompida.")
-                    images[key] = data
+        try:
+            with ZipFile(self.path, "r") as archive:
+                plan = json.loads(archive.read("plan.json"))
+                keys = referenced_images(plan)
+                images = {}
+                for key in keys:
+                    name = f"images/{key}.png"
+                    # Missing photo must not silently masquerade as a saved reference.
+                    if name not in archive.namelist():
+                        raise ValueError("Foto de referência ausente no arquivo local.")
+                    if include_images:
+                        data = archive.read(name)
+                        if image_key(data) != key:
+                            raise ValueError("Foto de referência corrompida.")
+                        images[key] = data
+        except (BadZipFile, KeyError, AttributeError) as exc:
+            raise ValueError("Arquivo local de referências inválido.") from exc
         return plan, images
 
     def save(self, plan, images):

@@ -2,7 +2,7 @@
 import time
 
 from PyQt6.QtCore import QTimer, pyqtSignal
-from PyQt6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 from .checks import ON, OFF, UNKNOWN, Sequence, validate
 from .segment_reader import read_segments
@@ -83,6 +83,7 @@ class InspectionPanel(QGroupBox):
         if not self.available or self.running:
             return
         self.last_debug = None
+        self.debug_button.setText("Copiar debug")
         try:
             plan = self.load_plan()
             errors = validate(plan)
@@ -92,7 +93,7 @@ class InspectionPanel(QGroupBox):
         if errors:
             self.last_debug = build_debug(plan, self.debug_context(), errors=errors)
             show_debug(self, "Configuração incompleta",
-                       f"{len(errors)} pendência(s). Veja o diagnóstico por máscara e copie o debug.",
+                       f"{len(errors)} pendência(s). " + " | ".join(errors[:3]) + " — Copie o debug completo.",
                        self.last_debug)
             return
         self.key = self.geometry_key()
@@ -112,7 +113,8 @@ class InspectionPanel(QGroupBox):
                 debug = build_debug(plan, self.debug_context(), self.sequence)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
-        show_debug(self, "Debug ODIN DISPLAY", "Relatório de configuração e julgamento (sem imagens).", debug)
+        QApplication.clipboard().setText(debug)
+        self.debug_button.setText("Debug copiado")
 
     def confirm(self):
         if not self.running:

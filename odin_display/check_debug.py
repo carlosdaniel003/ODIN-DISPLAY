@@ -11,6 +11,12 @@ def build_debug(plan, context=None, sequence=None, errors=None):
     issues = validate(plan) if errors is None else errors
     checks = plan.get("checks", [])
     masks = plan.get("masks", [])
+    mask_details = []
+    for mask in masks:
+        try:
+            mask_details.append({**calibration_details(plan, mask), "roi": mask["roi"]})
+        except (KeyError, TypeError, AttributeError, ValueError):
+            mask_details.append({"status": "invalid_mask_configuration"})
     details = {
         "schema": "odin-display-check-debug-v1",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -28,10 +34,7 @@ def build_debug(plan, context=None, sequence=None, errors=None):
              "photo_captured_at": (c.get("reference_image") or {}).get("captured_at")}
             for c in checks
         ],
-        "masks": [
-            {**calibration_details(plan, m), "roi": m["roi"]}
-            for m in masks
-        ],
+        "masks": mask_details,
     }
     if sequence is not None:
         details["sequence"] = {"status": sequence.status, "index": sequence.index,

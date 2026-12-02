@@ -341,7 +341,7 @@ class CheckEditor(QDialog):
         self._set_image(image.copy(), "preview")
         return self.canvas.image
 
-    def _encode_reference(self, image):
+    def _encode_reference(self, image, captured_at):
         data = QByteArray()
         buffer = QBuffer(data)
         if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
@@ -354,7 +354,7 @@ class CheckEditor(QDialog):
         raw = bytes(data)
         key = image_key(raw)
         self.images[key] = raw
-        return {"sha256": key, "captured_at": datetime.now(timezone.utc).isoformat()}
+        return {"sha256": key, "captured_at": captured_at}
 
     def _capture_all(self, mode):
         if not self.plan["masks"]:
@@ -369,6 +369,7 @@ class CheckEditor(QDialog):
         image = self._refresh_image()
         if image is None:
             return
+        captured_at = datetime.now(timezone.utc).isoformat()
         name = c["name"] if c else "PLACA OFF"
         question = (f"A foto congelada mostra {name} e TODOS os segmentos estão corretos?"
                     if c else "A foto congelada mostra a placa posicionada com TODOS os segmentos realmente APAGADOS?")
@@ -381,7 +382,7 @@ class CheckEditor(QDialog):
             QMessageBox.warning(self, "Referência", "Máscaras inválidas ou pequenas: " + ", ".join(invalid))
             return
         try:
-            meta = self._encode_reference(image)
+            meta = self._encode_reference(image, captured_at)
         except ValueError as exc:
             QMessageBox.warning(self, "Referência", str(exc))
             return
