@@ -128,6 +128,7 @@ class Sequence:
         self.results = ["PENDENTE"] * len(self.plan["checks"])
         self.status = "ARMAR_OFF"
         self.confirmed = False
+        self.confirmed_pattern = None
         self.last_token = None
         self.last_time = None
         self.pattern = None
@@ -152,13 +153,21 @@ class Sequence:
         if not self.terminal:
             self.reset_stability()
             self.confirmed = False
+            self.confirmed_pattern = None
             self.observed = {}
 
-    def confirm_phase(self):
-        if self.status == "AGUARDANDO":
-            self.confirmed = True
-            self.last_time = None
-            self.reset_stability()
+    def confirm_phase(self, pattern=None):
+        if self.status != "AGUARDANDO":
+            return
+        observed = tuple(self.observed.get(mid, UNKNOWN) for mid in self.ids)
+        if pattern is None:
+            pattern = observed
+        if len(pattern) != len(self.ids) or UNKNOWN in pattern:
+            return
+        self.confirmed = True
+        self.confirmed_pattern = tuple(pattern)
+        self.last_time = None
+        self.reset_stability()
 
     def cancel(self):
         if not self.terminal:
@@ -173,6 +182,10 @@ class Sequence:
         self.last_token, self.last_time = token, now
         self.observed = {mid: classify(readings.get(mid), self.limits[mid]) for mid in self.ids}
         pattern = tuple(self.observed[mid] for mid in self.ids)
+        if self.confirmed and pattern != self.confirmed_pattern:
+            self.confirmed = False
+            self.confirmed_pattern = None
+            self.reset_stability()
         if pattern != self.pattern:
             self.pattern, self.since, self.count = pattern, now, 1
         else:
@@ -191,6 +204,7 @@ class Sequence:
             self.results[self.index] = "OK"
             self.index += 1
             self.confirmed = False
+            self.confirmed_pattern = None
             self.reset_stability()
             if self.index == len(self.results):
                 self.status = "OK"

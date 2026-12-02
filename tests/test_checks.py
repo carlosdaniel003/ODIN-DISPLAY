@@ -52,21 +52,21 @@ class SequenceTests(unittest.TestCase):
 
     def test_missing_on_ng_after_confirm(self):
         s=self.armed()
-        s.confirm_phase()
+        s.confirm_phase((OFF,OFF))
         self.feed(s,.5,DARK,DARK,10)
         self.assertEqual(s.status,"NG")
         self.assertEqual(s.failed,[("A",ON,OFF)])
 
     def test_extra_on_ng(self):
         s=self.armed()
-        s.confirm_phase()
+        s.confirm_phase((ON,ON))
         self.feed(s,.5,LIGHT,LIGHT,10)
         self.assertEqual(s.failed,[("B",OFF,ON)])
         self.assertEqual(s.status,"NG")
 
     def test_unknown_never_approves(self):
         s=self.armed()
-        s.confirm_phase()
+        s.confirm_phase((ON,OFF))
         self.feed(s,.5,MID,DARK,10)
         self.assertEqual(s.status,"AGUARDANDO")
 
@@ -78,10 +78,22 @@ class SequenceTests(unittest.TestCase):
 
     def test_stale_gap_resets_confirmation(self):
         s=self.armed()
-        s.confirm_phase()
+        s.confirm_phase((OFF,OFF))
         s.feed(20,.5,{"A":DARK,"B":DARK})
         self.feed(s,2,DARK,DARK,30)
         self.assertEqual(s.status,"AGUARDANDO")
+        self.assertFalse(s.confirmed)
+
+    def test_phase_change_revokes_ng_confirmation(self):
+        s=self.armed()
+        s.confirm_phase((ON,ON))
+        self.feed(s,.5,DARK,DARK,10)
+        self.assertEqual(s.status,"AGUARDANDO")
+        self.assertFalse(s.confirmed)
+
+    def test_uncertain_cannot_be_confirmed(self):
+        s=self.armed()
+        s.confirm_phase((UNKNOWN,OFF))
         self.assertFalse(s.confirmed)
 
     def test_invalid_plan_incomplete_or_duplicate(self):

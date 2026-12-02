@@ -206,6 +206,7 @@ class MainWindow(QMainWindow):
     def _start(self, device_id):
         if self.camera.active_id == device_id:
             return
+        self.inspection.clear_result()
         self._load_profile(device_id)
         self._timeout.start()
         if not self.camera.open(device_id, self._format):
@@ -290,6 +291,7 @@ class MainWindow(QMainWindow):
 
     def _rotate(self, degrees):
         self._cancel_roi()
+        self.inspection.clear_result()
         self.video.rotation = (self.video.rotation + degrees) % 360
         self.video.roi = FULL_ROI
         self._save_profile()
@@ -317,12 +319,14 @@ class MainWindow(QMainWindow):
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):
+        self.inspection.clear_result()
         self.video.roi = normalize_roi(roi)
         self._cancel_roi()
         self._save_profile()
         self.status.setText("Recorte salvo | Exibindo área de julgamento")
 
     def _reset_roi(self):
+        self.inspection.clear_result()
         self._cancel_roi()
         self.video.roi = FULL_ROI
         self._save_profile()
@@ -413,6 +417,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
                 return
             self._settings.setValue(key,json.dumps(editor.plan))
+            self.inspection.clear_result()
             self.status.setText("Configuração CHECKS salva localmente.")
 
     def _invalidate_calibration(self):
@@ -425,6 +430,7 @@ class MainWindow(QMainWindow):
         for c in plan["checks"]:
             c["reference"] = {}
         if plan["masks"]:
+            self.inspection.clear_result()
             self._settings.setValue(key,json.dumps(plan))
             self.status.setText("Configurações de câmera revisadas; recalibre os CHECKS.")
 

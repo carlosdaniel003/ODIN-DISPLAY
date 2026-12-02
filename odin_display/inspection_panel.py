@@ -47,6 +47,16 @@ class InspectionPanel(QGroupBox):
     def running(self):
         return self.sequence is not None and not self.sequence.terminal
 
+    def clear_result(self):
+        if self.running:
+            self.cancel()
+        self.sequence = None
+        self.verdict.setText("SEM INSPEÇÃO")
+        self.verdict.setStyleSheet("")
+        self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
+        self.detail.clear()
+        self._buttons()
+
     def set_available(self, available):
         self.available = bool(available)
         if not available and self.running:
@@ -55,7 +65,11 @@ class InspectionPanel(QGroupBox):
 
     def _buttons(self):
         self.start_button.setEnabled(self.available and not self.running)
-        self.confirm_button.setEnabled(self.running and self.sequence.status == "AGUARDANDO" and not self.sequence.confirmed)
+        self.confirm_button.setEnabled(
+            self.running and self.sequence.status == "AGUARDANDO"
+            and not self.sequence.confirmed and bool(self.sequence.observed)
+            and all(v != UNKNOWN for v in self.sequence.observed.values())
+        )
         self.stop_button.setEnabled(self.running)
 
     def start(self):
@@ -78,13 +92,16 @@ class InspectionPanel(QGroupBox):
         if not self.running:
             return
         name = self.sequence.current["name"] if self.sequence.current else ""
+        pattern = tuple(self.sequence.observed.get(mid, UNKNOWN) for mid in self.sequence.ids)
+        if UNKNOWN in pattern:
+            return
         self.timer.stop()
         try:
             answer = QMessageBox.question(self, "Confirmar fase", f"Confirma que a placa está energizada, alinhada e na fase {name}, mesmo se houver defeito?")
             if self.running:
                 self.sequence.missing()
                 if answer == QMessageBox.StandardButton.Yes and self.key == self.geometry_key():
-                    self.sequence.confirm_phase()
+                    self.sequence.confirm_phase(pattern)
         finally:
             if self.running:
                 self.timer.start()
