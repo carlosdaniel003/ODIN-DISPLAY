@@ -37,9 +37,17 @@ class CameraPolicyTests(unittest.TestCase):
         self.assertIsNone(choose([self.usb]))
         self.assertEqual(choose([self.usb], self.usb.id), self.usb)
 
-    def test_two_usb_devices_require_confirmation(self):
-        self.assertIsNone(choose([self.usb, self.external]))
-        self.assertEqual(choose([self.usb, self.external], self.external.id), self.external)
+    def test_external_model_beats_generic_usb(self):
+        self.assertEqual(choose([self.usb, self.external]), self.external)
+
+    def test_two_external_models_require_confirmation(self):
+        second = Device("usb#vid_4444", "Lumus Camera")
+        self.assertIsNone(choose([second, self.external]))
+        self.assertEqual(choose([second, self.external], self.external.id), self.external)
+
+    def test_two_generic_usb_devices_require_confirmation(self):
+        second = Device("usb#vid_4444", "USB Camera")
+        self.assertIsNone(choose([second, self.usb], desktop_hint=True))
 
     def test_saved_device_removed_never_uses_internal(self):
         self.assertIsNone(choose([self.internal], self.usb.id))

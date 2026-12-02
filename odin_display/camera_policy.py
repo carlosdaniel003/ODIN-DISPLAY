@@ -55,9 +55,9 @@ def choose(devices: list[Device], preferred_id: str = "", desktop_hint: bool = F
         if saved:
             return saved
     external = [d for d in eligible if classify(d) == Kind.EXTERNAL]
-    if len(external) == 1 and len(eligible) == 1:
-        return external[0]
-    if len(external) == 1 and all(classify(d) == Kind.UNKNOWN for d in eligible if d != external[0]):
+    # Prefer a positively identified external model to generic USB metadata.
+    # More than one recognized external camera is genuinely ambiguous.
+    if len(external) == 1:
         return external[0]
     if len(eligible) == 1 and classify(eligible[0]) == Kind.USB_UNKNOWN:
         if desktop_hint or any(classify(d) == Kind.INTERNAL for d in devices):
