@@ -1,0 +1,11 @@
+# Regras de desenvolvimento do ODIN DISPLAY
+
+Leia este arquivo, README.md e todos os Markdown relevantes antes de analisar ou alterar código.
+Confirme branch e HEAD. Preserve mudanças concorrentes e não use force push.
+Trabalhe somente na etapa autorizada; análise/diagnóstico não autorizam alterações.
+Separe UI, captura e política de seleção. Um único proprietário por sessão de câmera.
+Não abrir dispositivos indiscriminadamente para descobri-los. Não assumir índice 0 ou 1 como USB.
+Não selecionar câmera integrada/virtual conhecida; quando a origem for ambígua, pedir escolha.
+Não fazer I/O pesado em loops de renderização. Não introduzir filas de frames ilimitadas, workers ou timers sem necessidade.
+Preserve a proporção e o frame original para futuras análises. Não armazenar imagens industriais no Git.
+Adicione testes para mudanças de comportamento; reporte limites de validação física.
