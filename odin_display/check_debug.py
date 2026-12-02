@@ -1,0 +1,68 @@
+"""Copyable local diagnostics. No images, raw device IDs or file paths."""
+import json
+from datetime import datetime, timezone
+
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton, QHBoxLayout, QVBoxLayout
+
+from .checks import calibration_details, validate, MIN_GAP
+
+
+def build_debug(plan, context=None, sequence=None, errors=None):
+    issues = validate(plan) if errors is None else errors
+    checks = plan.get("checks", [])
+    masks = plan.get("masks", [])
+    details = {
+        "schema": "odin-display-check-debug-v1",
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "context": context or {},
+        "validation_errors": issues,
+        "minimum_gap": MIN_GAP,
+        "mask_count": len(masks),
+        "check_count": len(checks),
+        "board_off_sample_count": len(plan.get("board_off", {})),
+        "board_off_photo_saved": bool(plan.get("board_off_image")),
+        "checks": [
+            {"name": c.get("name"), "stable_ms": c.get("stable_ms"),
+             "states": c.get("states", {}), "reference_sample_count": len(c.get("reference", {})),
+             "photo_saved": bool(c.get("reference_image")),
+             "photo_captured_at": (c.get("reference_image") or {}).get("captured_at")}
+            for c in checks
+        ],
+        "masks": [
+            {**calibration_details(plan, m), "roi": m["roi"]}
+            for m in masks
+        ],
+    }
+    if sequence is not None:
+        details["sequence"] = {"status": sequence.status, "index": sequence.index,
+                               "results": sequence.results, "observed": sequence.observed,
+                               "failed": sequence.failed}
+    return json.dumps(details, ensure_ascii=False, indent=2)
+
+
+def show_debug(parent, title, message, debug):
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.resize(820, 560)
+    layout = QVBoxLayout(dialog)
+    label = QLabel(message)
+    label.setWordWrap(True)
+    layout.addWidget(label)
+    output = QPlainTextEdit(debug)
+    output.setReadOnly(True)
+    layout.addWidget(output, 1)
+    bar = QHBoxLayout()
+    copy = QPushButton("Copiar debug")
+
+    def copy_text():
+        QApplication.clipboard().setText(debug)
+        copy.setText("Debug copiado")
+
+    copy.clicked.connect(copy_text)
+    bar.addWidget(copy)
+    bar.addStretch()
+    close = QPushButton("Fechar")
+    close.clicked.connect(dialog.accept)
+    bar.addWidget(close)
+    layout.addLayout(bar)
+    dialog.exec()

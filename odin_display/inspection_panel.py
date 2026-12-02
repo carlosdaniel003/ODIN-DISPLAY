@@ -6,16 +6,20 @@ from PyQt6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushBu
 
 from .checks import ON, OFF, UNKNOWN, Sequence, validate
 from .segment_reader import read_segments
+from .check_debug import build_debug, show_debug
+from .checks import new_plan
 
 
 class InspectionPanel(QGroupBox):
     running_changed = pyqtSignal(bool)
 
-    def __init__(self, load_plan, snapshot, geometry_key, parent=None):
+    def __init__(self, load_plan, snapshot, geometry_key, parent=None, debug_context=None):
         super().__init__("INSPEÇÃO DISPLAY", parent)
         self.load_plan = load_plan
         self.snapshot = snapshot
         self.geometry_key = geometry_key
+        self.debug_context = debug_context or (lambda: {})
+        self.last_debug = None
         self.sequence = None
         self.key = None
         self.available = False
@@ -28,7 +32,9 @@ class InspectionPanel(QGroupBox):
         self.stop_button = QPushButton("Cancelar")
         self.stop_button.clicked.connect(self.cancel)
         self.verdict = QLabel("SEM INSPEÇÃO")
-        for b in (self.start_button,self.confirm_button,self.stop_button,self.verdict):
+        self.debug_button = QPushButton("Copiar debug")
+        self.debug_button.clicked.connect(self._debug)
+        for b in (self.start_button,self.confirm_button,self.stop_button,self.debug_button,self.verdict):
             bar.addWidget(b)
         bar.addStretch()
         layout.addLayout(bar)
@@ -51,6 +57,7 @@ class InspectionPanel(QGroupBox):
         if self.running:
             self.cancel()
         self.sequence = None
+        self.last_debug = None
         self.verdict.setText("SEM INSPEÇÃO")
         self.verdict.setStyleSheet("")
         self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
@@ -75,10 +82,18 @@ class InspectionPanel(QGroupBox):
     def start(self):
         if not self.available or self.running:
             return
-        plan = self.load_plan()
-        errors = validate(plan)
+        self.last_debug = None
+        try:
+            plan = self.load_plan()
+            errors = validate(plan)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            plan = new_plan()
+            errors = [f"Não foi possível carregar configuração local ({type(exc).__name__})."]
         if errors:
-            QMessageBox.warning(self, "Configuração incompleta", "\n".join(errors))
+            self.last_debug = build_debug(plan, self.debug_context(), errors=errors)
+            show_debug(self, "Configuração incompleta",
+                       f"{len(errors)} pendência(s). Veja o diagnóstico por máscara e copie o debug.",
+                       self.last_debug)
             return
         self.key = self.geometry_key()
         if self.key is None:
@@ -87,6 +102,17 @@ class InspectionPanel(QGroupBox):
         self.running_changed.emit(True)
         self.timer.start()
         self.render()
+
+    def _debug(self):
+        if self.last_debug is not None:
+            debug = self.last_debug
+        else:
+            try:
+                plan = self.sequence.plan if self.sequence is not None else self.load_plan()
+                debug = build_debug(plan, self.debug_context(), self.sequence)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
+        show_debug(self, "Debug ODIN DISPLAY", "Relatório de configuração e julgamento (sem imagens).", debug)
 
     def confirm(self):
         if not self.running:

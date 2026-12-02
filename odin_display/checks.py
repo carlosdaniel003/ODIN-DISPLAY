@@ -30,25 +30,42 @@ def valid_sample(sample):
         return False
 
 
-def bounds(plan, mask):
-    values = {ON: [], OFF: []}
+def calibration_details(plan, mask):
+    """Same evidence for validation, display and debug; never relax limits."""
     mid = mask["id"]
+    values = {ON: [], OFF: []}
+
+    def add(state, sample, source):
+        if state in values and valid_sample(sample):
+            values[state].append({"source": source, "q10": float(sample[0]), "q90": float(sample[1])})
+
     for state, sample in mask.get("manual", {}).items():
-        if state in values and valid_sample(sample):
-            values[state].append(sample)
+        add(state, sample, "calibração individual")
+    add(OFF, plan.get("board_off", {}).get(mid), "placa OFF")
     for check in plan["checks"]:
-        state = check.get("states", {}).get(mid)
-        sample = check.get("reference", {}).get(mid)
-        if state in values and valid_sample(sample):
-            values[state].append(sample)
-    if not all(values.values()):
-        return None
-    off = max(float(sample[1]) for sample in values[OFF])
-    on = min(float(sample[0]) for sample in values[ON])
-    gap = on - off
-    if gap < MIN_GAP:
-        return None
-    return off + .30 * gap, off + .70 * gap
+        add(check.get("states", {}).get(mid), check.get("reference", {}).get(mid), check.get("name", "CHECK"))
+
+    off = max((s["q90"] for s in values[OFF]), default=None)
+    on = min((s["q10"] for s in values[ON]), default=None)
+    gap = None if on is None or off is None else on - off
+    missing = [state for state in (ON, OFF) if not values[state]]
+    if missing:
+        label = "Falta " + " e ".join("ACESO" if s == ON else "APAGADO" for s in missing)
+        code = "missing_reference"
+    elif gap < MIN_GAP:
+        label = f"Separação insuficiente: {gap:g}/{MIN_GAP:g}"
+        code = "insufficient_gap"
+    else:
+        label, code = "ON/OFF OK", "ready"
+    limits = [off + .30 * gap, off + .70 * gap] if code == "ready" else None
+    return {"mask_id": mid, "status": code, "label": label, "missing": missing,
+            "off_max_q90": off, "on_min_q10": on, "gap": gap, "minimum_gap": MIN_GAP,
+            "limits": limits, "samples": values}
+
+
+def bounds(plan, mask):
+    limits = calibration_details(plan, mask)["limits"]
+    return tuple(limits) if limits is not None else None
 
 
 def classify(sample, limits):
@@ -110,8 +127,9 @@ def validate(plan):
         if type(ms) is not int or not 200 <= ms <= 5000:
             errors.append(f"{name}: estabilidade fora de 200–5000 ms.")
     for m in masks:
-        if bounds(plan, m) is None:
-            errors.append(f"{m['id']}: falta par ON/OFF separado (mínimo {MIN_GAP:g} níveis V).")
+        detail = calibration_details(plan, m)
+        if detail["status"] != "ready":
+            errors.append(f"{m['id']}: {detail['label']}.")
     return errors
 
 

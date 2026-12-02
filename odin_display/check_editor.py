@@ -1,15 +1,18 @@
 """Local, explicit configuration of mask geometry, expectations and references."""
 from copy import deepcopy
+from datetime import datetime, timezone
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtCore import QByteArray, QBuffer, QIODevice, QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView,
 )
 
-from .checks import ON, OFF, bounds, overlap, validate, valid_sample
+from .checks import ON, OFF, calibration_details, overlap, validate, valid_sample
+from .reference_store import image_key
+from .check_debug import build_debug, show_debug
 from .segment_reader import read_segments
 from .view_geometry import fit_rect, selection_roi
 
@@ -66,12 +69,15 @@ class MaskCanvas(QWidget):
 
 
 class CheckEditor(QDialog):
-    def __init__(self, plan, snapshot, image, parent=None):
+    def __init__(self, plan, snapshot, image, parent=None, images=None, debug_context=None):
         super().__init__(parent)
         self.setWindowTitle("Configurar CHECKS e segmentos")
         self.resize(1140, 720)
         self.plan = deepcopy(plan)
         self.snapshot = snapshot
+        self.images = dict(images or {})
+        self.debug_context = debug_context or {}
+        self.fallback_image = image
         self._building = False
         layout = QVBoxLayout(self)
         note = QLabel("Desenhe uma máscara dentro do núcleo de CADA segmento, inclusive os normalmente apagados. "
@@ -80,7 +86,7 @@ class CheckEditor(QDialog):
         layout.addWidget(note)
         top = QHBoxLayout()
         self.selector = QComboBox()
-        self.selector.currentIndexChanged.connect(self._refresh_table)
+        self.selector.currentIndexChanged.connect(self._switch_check)
         top.addWidget(QLabel("CHECK:"))
         top.addWidget(self.selector, 1)
         for label, fn in (("Adicionar", self._add_check), ("Renomear", self._rename),
@@ -97,6 +103,9 @@ class CheckEditor(QDialog):
         top.addWidget(QLabel("Estabilidade:"))
         top.addWidget(self.stable)
         layout.addLayout(top)
+        self.reference_label = QLabel()
+        self.reference_label.setWordWrap(True)
+        layout.addWidget(self.reference_label)
         middle = QHBoxLayout()
         self.canvas = MaskCanvas(image)
         self.canvas.added.connect(self._add_mask)
@@ -111,15 +120,26 @@ class CheckEditor(QDialog):
         middle.addWidget(self.table, 2)
         layout.addLayout(middle, 1)
         actions = QHBoxLayout()
-        for label, fn in (("Atualizar imagem", self._refresh_image),
-                          ("Excluir máscara", self._delete_mask),
-                          ("Capturar referência CHECK", self._capture_check),
-                          ("Calibrar máscara ACESA", lambda: self._capture_mask(ON)),
-                          ("Calibrar máscara APAGADA", lambda: self._capture_mask(OFF))):
+        for label, fn in (("Ver imagem ao vivo", self._refresh_image),
+                          ("Ver referência salva", self._show_reference),
+                          ("Excluir máscara", self._delete_mask)):
             b = QPushButton(label)
             b.clicked.connect(fn)
             actions.addWidget(b)
+        self.capture_button = QPushButton("Capturar referência CHECK")
+        self.capture_button.clicked.connect(self._capture_check)
+        actions.addWidget(self.capture_button)
         layout.addLayout(actions)
+        calibration = QHBoxLayout()
+        for label, fn in (("Capturar placa OFF", self._capture_board_off),
+                          ("Ver referência OFF", self._show_board_off),
+                          ("Calibrar máscara ACESA", lambda: self._capture_mask(ON)),
+                          ("Calibrar máscara APAGADA", lambda: self._capture_mask(OFF)),
+                          ("Copiar debug / verificar calibração", self._debug)):
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            calibration.addWidget(b)
+        layout.addLayout(calibration)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
@@ -145,7 +165,11 @@ class CheckEditor(QDialog):
             self.selector.addItem(f"{i+1:02d} — {c['name']}")
         self.selector.setCurrentIndex(min(max(0,index), len(self.plan["checks"])-1))
         self.selector.blockSignals(False)
+        self._switch_check()
+
+    def _switch_check(self, *_):
         self._refresh_table()
+        self._show_reference()
 
     def _add_check(self):
         name, ok = QInputDialog.getText(self, "Novo CHECK", "Nome (ex.: HI, BLUE, USB, FM, AUX):")
@@ -206,6 +230,7 @@ class CheckEditor(QDialog):
             return
         mid = m["id"]
         self.plan["masks"].remove(m)
+        self.plan.get("board_off", {}).pop(mid, None)
         for c in self.plan["checks"]:
             c["states"].pop(mid, None)
             c["reference"].pop(mid, None)
@@ -214,6 +239,8 @@ class CheckEditor(QDialog):
     def _refresh_table(self, row=-1, select_row=False):
         self._building = True
         c = self._current()
+        self.capture_button.setEnabled(c is not None)
+        self.capture_button.setText(f"Capturar referência {c['name']}" if c else "Capturar referência CHECK")
         self.stable.setEnabled(c is not None)
         self.stable.setValue(c.get("stable_ms",300) if c else 300)
         self.table.setRowCount(len(self.plan["masks"]))
@@ -227,13 +254,14 @@ class CheckEditor(QDialog):
             combo.setCurrentIndex(max(0,combo.findData(c["states"].get(mid,"") if c else "")))
             combo.currentIndexChanged.connect(lambda _, box=combo, mask_id=mid: self._set_state(mask_id,box.currentData()))
             self.table.setCellWidget(i,1,combo)
-            self.table.setItem(i,2,QTableWidgetItem("ON/OFF OK" if bounds(self.plan,m) else "Pendente"))
+            self.table.setItem(i,2,QTableWidgetItem(calibration_details(self.plan,m)["label"]))
         self.canvas.masks = self.plan["masks"]
         self._building = False
         if select_row and row >= 0:
             self.table.selectRow(row)
         self._select_mask()
         self._summary()
+        self._update_reference_label()
 
     def _set_state(self, mid, value):
         if self._building or self._current() is None:
@@ -248,53 +276,151 @@ class CheckEditor(QDialog):
         c["reference"].pop(mid,None)
         for i,m in enumerate(self.plan["masks"]):
             if m["id"] == mid:
-                self.table.setItem(i,2,QTableWidgetItem("ON/OFF OK" if bounds(self.plan,m) else "Pendente"))
+                self.table.setItem(i,2,QTableWidgetItem(calibration_details(self.plan,m)["label"]))
         self._summary()
+        self._update_reference_label()
 
     def _summary(self):
         errors = validate(self.plan)
         self.summary.setText("Configuração pronta para iniciar." if not errors else
                              f"Rascunho — {len(errors)} pendências. " + " | ".join(errors[:4]))
 
+    def _set_image(self, image, mode):
+        self.canvas.image = image
+        self._image_mode = mode
+        self.canvas.update()
+        self._update_reference_label()
+
+    def _update_reference_label(self):
+        c = self._current()
+        mode = getattr(self, "_image_mode", "preview")
+        if mode == "board_off":
+            meta = self.plan.get("board_off_image") or {}
+            text = f"REFERÊNCIA PLACA OFF | {meta.get('captured_at', '')} | {len(self.plan.get('board_off', {}))}/{len(self.plan['masks'])} amostras"
+        elif mode == "saved" and c is not None:
+            meta = c.get("reference_image") or {}
+            text = f"REFERÊNCIA {c['name']} | {meta.get('captured_at', '')} | {len(c.get('reference', {}))}/{len(self.plan['masks'])} amostras válidas"
+        else:
+            name = c["name"] if c else "CHECK"
+            text = f"PRÉVIA NÃO SALVA | {name}"
+            if c and c.get("reference") and not c.get("reference_image"):
+                text += " | calibração antiga sem foto: recapture para visualizar."
+            elif c and not c.get("reference_image"):
+                text += " | nenhuma foto de referência salva."
+        self.reference_label.setText(text)
+
+    def _decode(self, meta):
+        data = self.images.get((meta or {}).get("sha256"))
+        if data:
+            image = QImage.fromData(data, "PNG")
+            if not image.isNull():
+                return image
+        return None
+
+    def _show_reference(self):
+        c = self._current()
+        image = self._decode(c.get("reference_image")) if c else None
+        if image is not None:
+            self._set_image(image, "saved")
+        else:
+            self._set_image(self.fallback_image, "preview")
+
+    def _show_board_off(self):
+        image = self._decode(self.plan.get("board_off_image"))
+        if image is None:
+            QMessageBox.warning(self, "Placa OFF", "Nenhuma foto OFF salva.")
+            return
+        self._set_image(image, "board_off")
+
     def _refresh_image(self):
         image = self.snapshot()
         if image is None:
             QMessageBox.warning(self, "Imagem", "Sem frame recente ou geometria alterada.")
             return None
-        self.canvas.image = image
-        self.canvas.update()
-        return image
+        # This is a frozen preview, not a new calibration.
+        self._set_image(image.copy(), "preview")
+        return self.canvas.image
 
-    def _capture_check(self):
-        c = self._current()
-        if c is None or not self.plan["masks"] or any(c["states"].get(m["id"]) not in (ON, OFF) for m in self.plan["masks"]):
+    def _encode_reference(self, image):
+        data = QByteArray()
+        buffer = QBuffer(data)
+        if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+            raise ValueError("Não foi possível preparar a imagem.")
+        try:
+            if not image.save(buffer, "PNG"):
+                raise ValueError("Falha ao codificar referência PNG.")
+        finally:
+            buffer.close()
+        raw = bytes(data)
+        key = image_key(raw)
+        self.images[key] = raw
+        return {"sha256": key, "captured_at": datetime.now(timezone.utc).isoformat()}
+
+    def _capture_all(self, mode):
+        if not self.plan["masks"]:
+            QMessageBox.warning(self, "Referência", "Cadastre as máscaras primeiro.")
+            return
+        c = self._current() if mode == "check" else None
+        if mode == "check" and (c is None or any(c["states"].get(m["id"]) not in (ON, OFF) for m in self.plan["masks"])):
             QMessageBox.warning(self, "Referência", "Configure todos os estados deste CHECK.")
             return
-        if QMessageBox.question(self, "Referência", f"Confirma que a placa está no CHECK {c['name']} e TODOS os segmentos estão corretos?") != QMessageBox.StandardButton.Yes:
-            return
+        # Freeze before confirmation: the photo on screen and the measurements
+        # are from the same capture, even when the physical phase changes.
         image = self._refresh_image()
         if image is None:
             return
-        measured = read_segments(image,self.plan["masks"])
-        if not all(valid_sample(v) for v in measured.values()):
-            QMessageBox.warning(self, "Referência", "Há máscaras pequenas demais ou inválidas.")
+        name = c["name"] if c else "PLACA OFF"
+        question = (f"A foto congelada mostra {name} e TODOS os segmentos estão corretos?"
+                    if c else "A foto congelada mostra a placa posicionada com TODOS os segmentos realmente APAGADOS?")
+        if QMessageBox.question(self, "Confirmar referência", question) != QMessageBox.StandardButton.Yes:
+            self._show_reference()
             return
-        c["reference"] = measured
+        measured = read_segments(image, self.plan["masks"])
+        invalid = [mid for mid, sample in measured.items() if not valid_sample(sample)]
+        if invalid:
+            QMessageBox.warning(self, "Referência", "Máscaras inválidas ou pequenas: " + ", ".join(invalid))
+            return
+        try:
+            meta = self._encode_reference(image)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Referência", str(exc))
+            return
+        if c is not None:
+            c["reference"] = measured
+            c["reference_image"] = meta
+            self._set_image(image, "saved")
+        else:
+            self.plan["board_off"] = measured
+            self.plan["board_off_image"] = meta
+            self._set_image(image, "board_off")
         self._refresh_table()
+
+    def _capture_check(self):
+        self._capture_all("check")
+
+    def _capture_board_off(self):
+        self._capture_all("off")
 
     def _capture_mask(self, state):
         m = self._selected_mask()
         if m is None:
             return
-        label = "ACESO" if state == ON else "APAGADO"
-        if QMessageBox.question(self, "Referência", f"Confirma que {m['id']} está fisicamente {label}?") != QMessageBox.StandardButton.Yes:
-            return
         image = self._refresh_image()
         if image is None:
+            return
+        label = "ACESO" if state == ON else "APAGADO"
+        if QMessageBox.question(self, "Referência", f"Na foto congelada, {m['id']} está fisicamente {label}?") != QMessageBox.StandardButton.Yes:
+            self._show_reference()
             return
         sample = read_segments(image,[m])[m["id"]]
         if valid_sample(sample):
             m["manual"][state] = sample
             self._refresh_table()
+            self._show_reference()
         else:
             QMessageBox.warning(self,"Referência","Máscara inválida.")
+
+    def _debug(self):
+        show_debug(self, "Diagnóstico da calibração",
+                   "Confira os valores ON/OFF e copie o relatório para suporte.",
+                   build_debug(self.plan, self.debug_context))

@@ -13,6 +13,7 @@ from .camera_settings import CameraSettingsDialog
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .checks import new_plan
 from .check_editor import CheckEditor
+from .reference_store import ReferenceStore
 from .inspection_panel import InspectionPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -126,7 +127,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
         layout.addWidget(viewport, 1)
-        self.inspection = InspectionPanel(self._load_checks, self._inspection_snapshot, self._inspection_key)
+        self.inspection = InspectionPanel(self._load_checks, self._inspection_snapshot, self._inspection_key,
+                                          debug_context=self._debug_context)
         self.inspection.running_changed.connect(self._inspection_lock)
         layout.addWidget(self.inspection)
 
@@ -382,17 +384,31 @@ class MainWindow(QMainWindow):
                 self.video.rotation, list(self.video.roi)]
         return "inspection/" + hashlib.sha256(json.dumps(data).encode("utf-8")).hexdigest()
 
-    def _load_checks(self):
+    def _debug_context(self):
+        return {"camera_resolution": self._roi_size, "rotation": self.video.rotation,
+                "roi": list(self.video.roi), "format": self.camera.requested_format}
+
+    def _reference_store(self, key):
+        root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        if not root:
+            raise OSError("Diretório local da aplicação indisponível.")
+        return ReferenceStore(Path(root) / "checks" / (key.split("/")[-1] + ".zip"))
+
+    def _load_check_data(self, include_images=False):
         key = self._inspection_key()
         if not key:
-            return new_plan()
-        try:
-            plan = json.loads(str(self._settings.value(key, "{}")))
-            if isinstance(plan,dict) and plan.get("version") == 1 and isinstance(plan.get("masks"),list) and isinstance(plan.get("checks"),list):
-                return plan
-        except (ValueError,TypeError):
-            pass
-        return new_plan()
+            return new_plan(), {}
+        plan, images = self._reference_store(key).load(include_images)
+        if plan is None:
+            # Migrate without deleting old QSettings or inventing historical photos.
+            raw = self._settings.value(key, "")
+            plan = json.loads(str(raw)) if raw else new_plan()
+        if not isinstance(plan,dict) or plan.get("version") != 1 or not isinstance(plan.get("masks"),list) or not isinstance(plan.get("checks"),list):
+            raise ValueError("Configuração inválida.")
+        return plan, images
+
+    def _load_checks(self):
+        return self._load_check_data()[0]
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
@@ -411,12 +427,21 @@ class MainWindow(QMainWindow):
         def snapshot():
             value = self._inspection_snapshot() if key == self._inspection_key() else None
             return value[1] if value is not None else None
-        editor = CheckEditor(self._load_checks(),snapshot,frame[1],self)
+        try:
+            plan, images = self._load_check_data(include_images=True)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self, "CHECKS", f"Falha ao carregar referências ({type(exc).__name__}). Dados preservados.")
+            return
+        editor = CheckEditor(plan,snapshot,frame[1],self,images=images,debug_context=self._debug_context())
         if editor.exec() == editor.DialogCode.Accepted:
             if key != self._inspection_key():
                 QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
                 return
-            self._settings.setValue(key,json.dumps(editor.plan))
+            try:
+                self._reference_store(key).save(editor.plan, editor.images)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                QMessageBox.warning(self, "CHECKS", f"Falha ao salvar ({type(exc).__name__}); configuração anterior preservada.")
+                return
             self.inspection.clear_result()
             self.status.setText("Configuração CHECKS salva localmente.")
 
@@ -424,15 +449,22 @@ class MainWindow(QMainWindow):
         key = self._inspection_key()
         if key is None:
             return
-        plan = self._load_checks()
-        for m in plan["masks"]:
-            m["manual"] = {}
-        for c in plan["checks"]:
-            c["reference"] = {}
-        if plan["masks"]:
-            self.inspection.clear_result()
-            self._settings.setValue(key,json.dumps(plan))
-            self.status.setText("Configurações de câmera revisadas; recalibre os CHECKS.")
+        try:
+            plan, images = self._load_check_data(include_images=True)
+            for m in plan["masks"]:
+                m["manual"] = {}
+            for c in plan["checks"]:
+                c["reference"] = {}
+                c.pop("reference_image", None)
+            plan.pop("board_off", None)
+            plan.pop("board_off_image", None)
+            if plan["masks"]:
+                self._reference_store(key).save(plan, images)
+                self.inspection.clear_result()
+                self.status.setText("Configurações de câmera revisadas; recalibre os CHECKS.")
+        except (OSError, ValueError, KeyError, TypeError):
+            self.inspection.set_available(False)
+            QMessageBox.warning(self, "CHECKS", "Falha ao invalidar calibração após ajuste de câmera. Não inicie inspeção; corrija o arquivo local.")
 
     def _inspection_lock(self, running):
         active = bool(self.camera.active_id) and not self.video.selecting
