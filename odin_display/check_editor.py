@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
 from .checks import ON, OFF, calibration_details, overlap, validate, valid_sample
 from .reference_store import image_key
 from .check_debug import build_debug, show_debug
-from .segment_reader import read_segments
+from .segment_reader import read_segments, prepare_hybrid
 from .view_geometry import fit_rect, selection_roi
 
 
@@ -238,6 +238,7 @@ class CheckEditor(QDialog):
 
     def _refresh_table(self, row=-1, select_row=False):
         self._building = True
+        self._hybrid = prepare_hybrid(self.plan,self.images)
         c = self._current()
         self.capture_button.setEnabled(c is not None)
         self.capture_button.setText(f"Capturar referência {c['name']}" if c else "Capturar referência CHECK")
@@ -254,7 +255,7 @@ class CheckEditor(QDialog):
             combo.setCurrentIndex(max(0,combo.findData(c["states"].get(mid,"") if c else "")))
             combo.currentIndexChanged.connect(lambda _, box=combo, mask_id=mid: self._set_state(mask_id,box.currentData()))
             self.table.setCellWidget(i,1,combo)
-            self.table.setItem(i,2,QTableWidgetItem(calibration_details(self.plan,m)["label"]))
+            self.table.setItem(i,2,QTableWidgetItem(self._calibration_label(m)))
         self.canvas.masks = self.plan["masks"]
         self._building = False
         if select_row and row >= 0:
@@ -274,15 +275,23 @@ class CheckEditor(QDialog):
         else:
             c["states"].pop(mid,None)
         c["reference"].pop(mid,None)
+        self._hybrid = prepare_hybrid(self.plan,self.images)
         for i,m in enumerate(self.plan["masks"]):
-            if m["id"] == mid:
-                self.table.setItem(i,2,QTableWidgetItem(calibration_details(self.plan,m)["label"]))
+            self.table.setItem(i,2,QTableWidgetItem(self._calibration_label(m)))
         self._summary()
         self._update_reference_label()
 
+    def _calibration_label(self, mask):
+        model = self._hybrid.get(mask["id"])
+        if model is None:
+            return calibration_details(self.plan,mask)["label"]
+        if not all(t["safe"] for t in model["templates"].values()):
+            return "Híbrido — referência ambígua"
+        return "Híbrido experimental"
+
     def _summary(self):
-        errors = validate(self.plan)
-        self.summary.setText("Configuração pronta para iniciar." if not errors else
+        errors = validate(self.plan,self._hybrid)
+        self.summary.setText(("Configuração pronta para teste supervisionado." if self._hybrid else "Configuração pronta para iniciar.") if not errors else
                              f"Rascunho — {len(errors)} pendências. " + " | ".join(errors[:4]))
 
     def _set_image(self, image, mode):
@@ -424,4 +433,4 @@ class CheckEditor(QDialog):
     def _debug(self):
         show_debug(self, "Diagnóstico da calibração",
                    "Confira os valores ON/OFF e copie o relatório para suporte.",
-                   build_debug(self.plan, self.debug_context))
+                   build_debug(self.plan, self.debug_context, hybrid=prepare_hybrid(self.plan,self.images)))

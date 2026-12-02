@@ -5,7 +5,7 @@ from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 from .checks import ON, OFF, UNKNOWN, Sequence, validate
-from .segment_reader import read_segments
+from .segment_reader import read_observations, prepare_hybrid
 from .check_debug import build_debug, show_debug
 from .checks import new_plan
 
@@ -85,13 +85,15 @@ class InspectionPanel(QGroupBox):
         self.last_debug = None
         self.debug_button.setText("Copiar debug")
         try:
-            plan = self.load_plan()
-            errors = validate(plan)
+            plan, images = self.load_plan()
+            hybrid = prepare_hybrid(plan, images)
+            errors = validate(plan, hybrid)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             plan = new_plan()
+            hybrid = {}
             errors = [f"Não foi possível carregar configuração local ({type(exc).__name__})."]
         if errors:
-            self.last_debug = build_debug(plan, self.debug_context(), errors=errors)
+            self.last_debug = build_debug(plan, self.debug_context(), errors=errors, hybrid=hybrid)
             show_debug(self, "Configuração incompleta",
                        f"{len(errors)} pendência(s). " + " | ".join(errors[:3]) + " — Copie o debug completo.",
                        self.last_debug)
@@ -99,7 +101,7 @@ class InspectionPanel(QGroupBox):
         self.key = self.geometry_key()
         if self.key is None:
             return
-        self.sequence = Sequence(plan)
+        self.sequence = Sequence(plan, hybrid)
         self.running_changed.emit(True)
         self.timer.start()
         self.render()
@@ -109,8 +111,12 @@ class InspectionPanel(QGroupBox):
             debug = self.last_debug
         else:
             try:
-                plan = self.sequence.plan if self.sequence is not None else self.load_plan()
-                debug = build_debug(plan, self.debug_context(), self.sequence)
+                if self.sequence is not None:
+                    plan, hybrid = self.sequence.plan, self.sequence.hybrid
+                else:
+                    plan, images = self.load_plan()
+                    hybrid = prepare_hybrid(plan, images)
+                debug = build_debug(plan, self.debug_context(), self.sequence, hybrid=hybrid)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
         QApplication.clipboard().setText(debug)
@@ -160,8 +166,8 @@ class InspectionPanel(QGroupBox):
         token, image = frame
         if token == self.sequence.last_token:
             return
-        readings = read_segments(image,self.sequence.plan["masks"])
-        self.sequence.feed(token,time.monotonic(),readings)
+        readings, spatial = read_observations(image,self.sequence.plan["masks"],self.sequence.hybrid)
+        self.sequence.feed(token,time.monotonic(),readings,spatial)
         if self.sequence.terminal:
             self.finish()
         else:
@@ -195,5 +201,7 @@ class InspectionPanel(QGroupBox):
             detail = "Todos os CHECKS integralmente conformes."
         else:
             detail = "Inspeção interrompida. Nenhuma aprovação emitida."
+        if s.hybrid:
+            detail += f" | Híbrido experimental: {len(s.hybrid)} máscaras"
         self.detail.setText(detail)
         self._buttons()

@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton, QHBoxLayout, QVBoxLayout
 
 from .checks import calibration_details, validate, MIN_GAP
+from .hybrid import describe_models
 
 
-def build_debug(plan, context=None, sequence=None, errors=None):
-    issues = validate(plan) if errors is None else errors
+def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
+    issues = validate(plan, hybrid) if errors is None else errors
     checks = plan.get("checks", [])
     masks = plan.get("masks", [])
     mask_details = []
@@ -23,6 +24,7 @@ def build_debug(plan, context=None, sequence=None, errors=None):
         "context": context or {},
         "validation_errors": issues,
         "minimum_gap": MIN_GAP,
+        "hybrid_experimental": describe_models(hybrid or {}),
         "mask_count": len(masks),
         "check_count": len(checks),
         "board_off_sample_count": len(plan.get("board_off", {})),
@@ -39,7 +41,7 @@ def build_debug(plan, context=None, sequence=None, errors=None):
     if sequence is not None:
         details["sequence"] = {"status": sequence.status, "index": sequence.index,
                                "results": sequence.results, "observed": sequence.observed,
-                               "failed": sequence.failed}
+                               "failed": sequence.failed, "evidence": sequence.evidence}
     return json.dumps(details, ensure_ascii=False, indent=2)
 
 

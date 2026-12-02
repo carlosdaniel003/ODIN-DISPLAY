@@ -127,7 +127,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
         layout.addWidget(viewport, 1)
-        self.inspection = InspectionPanel(self._load_checks, self._inspection_snapshot, self._inspection_key,
+        self.inspection = InspectionPanel(self._load_inspection_data, self._inspection_snapshot, self._inspection_key,
                                           debug_context=self._debug_context)
         self.inspection.running_changed.connect(self._inspection_lock)
         layout.addWidget(self.inspection)
@@ -407,8 +407,8 @@ class MainWindow(QMainWindow):
             raise ValueError("Configuração inválida.")
         return plan, images
 
-    def _load_checks(self):
-        return self._load_check_data()[0]
+    def _load_inspection_data(self):
+        return self._load_check_data(include_images=True)
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)

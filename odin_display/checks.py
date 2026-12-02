@@ -86,7 +86,7 @@ def overlap(a, b):
     return min(x+w,X+W)-max(x,X) > 1e-7 and min(y+h,Y+H)-max(y,Y) > 1e-7
 
 
-def validate(plan):
+def validate(plan, hybrid=None):
     if not isinstance(plan, dict) or plan.get("version") != 1:
         return ["Versão de configuração inválida."]
     masks, checks = plan.get("masks"), plan.get("checks")
@@ -128,18 +128,20 @@ def validate(plan):
             errors.append(f"{name}: estabilidade fora de 200–5000 ms.")
     for m in masks:
         detail = calibration_details(plan, m)
-        if detail["status"] != "ready":
+        if detail["status"] != "ready" and m["id"] not in (hybrid or {}):
             errors.append(f"{m['id']}: {detail['label']}.")
     return errors
 
 
 class Sequence:
     """Single decision owner. Exact stable match advances; confirmed mismatch rejects."""
-    def __init__(self, plan):
-        errors = validate(plan)
+    def __init__(self, plan, hybrid=None):
+        errors = validate(plan, hybrid)
         if errors:
             raise ValueError("\n".join(errors))
         self.plan = deepcopy(plan)
+        self.hybrid = hybrid or {}
+        self.evidence = {}
         self.ids = tuple(m["id"] for m in self.plan["masks"])
         self.limits = {m["id"]: bounds(self.plan, m) for m in self.plan["masks"]}
         self.index = 0
@@ -173,6 +175,7 @@ class Sequence:
             self.confirmed = False
             self.confirmed_pattern = None
             self.observed = {}
+            self.evidence = {}
 
     def confirm_phase(self, pattern=None):
         if self.status != "AGUARDANDO":
@@ -192,13 +195,24 @@ class Sequence:
             self.status = "CANCELADO"
             self.confirmed = False
 
-    def feed(self, token, now, readings):
+    def feed(self, token, now, readings, spatial=None):
         if self.terminal or token == self.last_token:
             return
         if self.last_time is not None and (now <= self.last_time or now - self.last_time > .65):
             self.missing()
         self.last_token, self.last_time = token, now
-        self.observed = {mid: classify(readings.get(mid), self.limits[mid]) for mid in self.ids}
+        from .hybrid import assess
+        self.observed = {}
+        self.evidence = {}
+        phase = -1 if self.status == "ARMAR_OFF" else self.index
+        for mid in self.ids:
+            if mid in self.hybrid:
+                state, evidence = assess(self.hybrid[mid], (spatial or {}).get(mid), phase)
+                self.observed[mid] = state
+                self.evidence[mid] = evidence
+            else:
+                self.observed[mid] = classify(readings.get(mid), self.limits[mid])
+                self.evidence[mid] = {"reason":"same_mask","reading":readings.get(mid),"limits":self.limits[mid]}
         pattern = tuple(self.observed[mid] for mid in self.ids)
         if self.confirmed and pattern != self.confirmed_pattern:
             self.confirmed = False
