@@ -13,7 +13,7 @@ def normalize_roi(values):
         x, y, w, h = map(float, values)
         if not all(math.isfinite(v) for v in (x, y, w, h)):
             return FULL_ROI
-        if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1.000001 or y + h > 1.000001:
+        if min(x, y) < 0 or max(x, y) >= 1 or min(w, h) <= 0 or x + w > 1.000001 or y + h > 1.000001:
             return FULL_ROI
         return x, y, min(w, 1-x), min(h, 1-y)
     except (ValueError, TypeError, OverflowError):

@@ -48,9 +48,7 @@ class CameraSession(QObject):
         self._devices = QMediaDevices(self)
         self._devices.videoInputsChanged.connect(self.devices_changed.emit)
         self._session = QMediaCaptureSession(self)
-        self._sink = QVideoSink(self)
-        self._session.setVideoSink(self._sink)
-        self._sink.videoFrameChanged.connect(self._on_frame)
+        self._sink = None
         self._camera = None
         self._active_id = None
         self._started_at = 0.0
@@ -87,13 +85,16 @@ class CameraSession(QObject):
         self._last_size = None
         self._started_at = time.perf_counter()
         camera.errorOccurred.connect(self._on_error)
+        self._sink = QVideoSink(self)
+        self._sink.videoFrameChanged.connect(self._on_frame)
+        self._session.setVideoSink(self._sink)
         self._session.setCamera(camera)
         self.status_changed.emit("Abrindo " + native.description() + "…")
         camera.start()
         return self._camera is camera
 
     def _on_frame(self, frame):
-        if self._camera is None or not frame.isValid():
+        if self._camera is None or self.sender() is not self._sink or not frame.isValid():
             return
         self._latest = QVideoFrame(frame)
         self._received_at = time.monotonic()
@@ -115,12 +116,18 @@ class CameraSession(QObject):
 
     def close(self):
         camera = self._camera
+        sink = self._sink
+        self._sink = None
         self._camera = None
         self._active_id = None
         self._last_size = None
         self._latest = None
         self._received_at = 0.0
         self._format_key = ""
+        if sink is not None:
+            sink.videoFrameChanged.disconnect(self._on_frame)
+            self._session.setVideoSink(None)
+            sink.deleteLater()
         if camera is not None:
             camera.errorOccurred.disconnect(self._on_error)
             camera.stop()

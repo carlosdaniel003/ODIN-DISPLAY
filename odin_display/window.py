@@ -211,9 +211,12 @@ class MainWindow(QMainWindow):
 
     def _show_frame(self, width, height, elapsed):
         self._timeout.stop()
-        if self._roi_size is not None and self._roi_size != (width, height):
-            self._reset_roi()
+        previous_size = self._roi_size
         self._roi_size = (width, height)
+        if previous_size is not None and previous_size != self._roi_size:
+            self._reset_roi()
+        self._format = self.camera.requested_format
+        self._save_profile()
         for button in self._camera_buttons:
             button.setEnabled(True)
         self.stack.setCurrentWidget(self.video)

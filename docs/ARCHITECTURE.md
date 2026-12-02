@@ -2,7 +2,7 @@
 
 - main.py: composição e ciclo de vida da aplicação PyQt6 (Qt 6).
 - odin_display/camera_policy.py: classificação por metadados e escolha automática, sem dependência Qt.
-- odin_display/camera.py: adaptação de QMediaDevices, QCamera e QMediaCaptureSession; único proprietário da captura. O QVideoSink entrega frames ao único CameraSession, que retém somente a última referência QVideoFrame. A prévia solicita a imagem mais recente em paintEvent; update() permite coalescer repaints. Não há loop de leitura, fila Python ou segunda câmera. A conversão/rotação em CPU na pintura deve ser medida no equipamento.
+- odin_display/camera.py: adaptação de QMediaDevices, QCamera e QMediaCaptureSession; único proprietário da captura. Um QVideoSink por abertura (descartado ao fechar; emissor antigo não é aceito) entrega frames ao único CameraSession, que retém somente a última referência QVideoFrame. A prévia solicita a imagem mais recente em paintEvent; update() permite coalescer repaints. Não há loop de leitura, fila Python ou segunda câmera. A conversão/rotação em CPU na pintura deve ser medida no equipamento.
 - odin_display/window.py: apresentação fullscreen e seleção explícita, estado da interface e preferências locais via QSettings.
 - preview.py: desenho da imagem com proporção preservada e seleção do retângulo com mouse.
 - view_geometry.py: transformação única de rotação/ROI, mapeamento de letterbox e recorte em pixels nativos. A mesma função judgment_image serve para captura e futuro julgamento.
