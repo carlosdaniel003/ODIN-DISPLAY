@@ -3,8 +3,8 @@ import ctypes
 import sys
 import time
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtMultimedia import QCamera, QCameraDevice, QMediaCaptureSession, QMediaDevices
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtMultimedia import QCamera, QCameraDevice, QMediaCaptureSession, QMediaDevices
 
 from .camera_policy import Device
 
@@ -38,14 +38,14 @@ def describe(device: QCameraDevice) -> Device:
 
 
 class CameraSession(QObject):
-    devices_changed = Signal()
-    status_changed = Signal(str)
-    frame_ready = Signal(int, int, float)
+    devices_changed = pyqtSignal()
+    status_changed = pyqtSignal(str)
+    frame_ready = pyqtSignal(int, int, float)
 
     def __init__(self, video_widget, parent=None):
         super().__init__(parent)
         self._devices = QMediaDevices(self)
-        self._devices.videoInputsChanged.connect(self.devices_changed)
+        self._devices.videoInputsChanged.connect(self.devices_changed.emit)
         self._session = QMediaCaptureSession(self)
         self._session.setVideoOutput(video_widget)
         self._sink = video_widget.videoSink()

@@ -2,6 +2,7 @@
 
 Aplicação desktop independente para o futuro sistema de inspeção de displays.
 Não depende do ODIN anterior nem importa seus módulos.
+Interface em PyQt6 e Qt Multimedia.
 
 ## Etapa 1 — interface e câmera
 
@@ -30,6 +31,16 @@ py -3.11 -m venv .venv
 Se Python 3.11 não estiver instalado, use `py -3.12` na criação do ambiente.
 Se a câmera estiver ocupada, feche o software que a utiliza e clique em Abrir câmera.
 A resolução de captura é escolhida pelo driver nesta etapa; nenhuma resolução é forçada antes do primeiro frame.
+
+## Executar pelo VS Code
+
+Instale as extensões Python e Python Debugger da Microsoft. Abra a pasta do repositório.
+Use Python: Select Interpreter e selecione `.venv\\Scripts\\python.exe` (Windows).
+O perfil ODIN DISPLAY em Run and Debug permite executar main.py com F5 ou Ctrl+F5.
+A configuração assume que o ambiente virtual já foi criado e as dependências instaladas.
+Se já tiver instalado a versão anterior baseada em PySide6, atualize as dependências com
+`.\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt`.
+PyQt6 usa GPLv3 ou licença comercial; antes de distribuir o software proprietário, verifique as condições de licenciamento aplicáveis.
 
 ## Testes
 

@@ -1,8 +1,8 @@
 """Full-screen operator interface; no inspection logic."""
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QSettings, Qt, QTimer
+from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtMultimediaWidgets import QVideoWidget
+from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
 )
