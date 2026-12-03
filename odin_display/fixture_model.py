@@ -1,8 +1,8 @@
-"""Physical presence from the existing camera crop, excluding luminous masks."""
+"""Physical presence from full oriented camera context, outside the CHECK crop."""
 from .checks import valid_rect
 from .fixture_cycle import EMPTY, PRESENT, UNKNOWN
 
-GRID = 32
+GRID = 48
 LENGTH = GRID*GRID*3
 MIN_SEPARATION = 18.
 MIN_CELLS = 16
@@ -13,81 +13,61 @@ def valid_vector(v):
     return isinstance(v,(list,tuple)) and len(v)==LENGTH and all(type(x) is int and 0<=x<=255 for x in v)
 
 
-def mask_geometry(masks):
-    """Canonical geometry only; changing expected states does not invalidate it."""
-    rectangles = []
-    for m in masks:
-        roi = m["roi"]
-        if not valid_rect(roi):
-            raise ValueError("Máscara CHECK inválida para reconhecimento de presença.")
-        rectangles.append(tuple(float(v) for v in roi))
-    return [list(r) for r in sorted(set(rectangles))]
-
-
-def presence_config(config, masks):
-    """Old independent-ROI samples cannot be reinterpreted as full-crop samples."""
-    excluded = mask_geometry(masks)
-    fresh = {"version":3,"excluded":excluded,"samples":{}}
-    if not isinstance(config,dict) or config.get("version") != 3 or config.get("excluded") != excluded:
+def presence_config(config,roi):
+    """Old crop-only captures are not evidence from the original camera frame."""
+    if not valid_rect(roi):
+        raise ValueError("Recorte de julgamento inválido.")
+    roi=list(map(float,roi))
+    fresh={"version":4,"source":"full_context","excluded":[roi],"samples":{}}
+    if (not isinstance(config,dict) or config.get("version")!=4
+            or config.get("source")!="full_context" or config.get("excluded")!=[roi]):
         return fresh
-    samples = config.get("samples")
+    samples=config.get("samples")
     if isinstance(samples,dict):
-        fresh["samples"] = {s:list(samples[s]) for s in STATES if valid_vector(samples.get(s))}
+        fresh["samples"]={s:list(samples[s]) for s in STATES if valid_vector(samples.get(s))}
     return fresh
 
 
 def cell_distance(a,b,i):
     k=i*3
-    return sum(abs(a[k+j]-b[k+j]) for j in range(3))/3
+    return (abs(a[k]-b[k])+abs(a[k+1]-b[k+1])+abs(a[k+2]-b[k+2]))/3
 
 
 def outside_segments(i,rectangles):
-    # Reject cells that touch any mask, with half a cell of extra margin.
+    # Exclude the entire judgment crop, plus one grid cell to reduce glow.
     x,y=i%GRID/GRID,i//GRID/GRID
-    pad=.5/GRID
-    return not any(x < a+w+pad and x+1/GRID > a-pad
-                   and y < b+h+pad and y+1/GRID > b-pad
-                   for a,b,w,h in rectangles)
+    pad=1/GRID
+    return not any(x<a+w+pad and x+1/GRID>a-pad
+                   and y<b+h+pad and y+1/GRID>b-pad for a,b,w,h in rectangles)
 
 
 class FixtureModel:
-    def __init__(self,config,phase_samples=()):
-        if not isinstance(config,dict) or config.get("version") != 3:
-            raise ValueError("Capture as referências no recorte atual da câmera.")
+    def __init__(self,config):
+        if not isinstance(config,dict) or config.get("version")!=4 or config.get("source")!="full_context":
+            raise ValueError("Capture as três referências do suporte na imagem original (uma única vez).")
         excluded=config.get("excluded")
-        if not isinstance(excluded,list) or not excluded or not all(valid_rect(r) for r in excluded):
-            raise ValueError("Configure as máscaras dos CHECKS primeiro.")
+        if not isinstance(excluded,list) or len(excluded)!=1 or not valid_rect(excluded[0]):
+            raise ValueError("Recorte de julgamento inválido.")
         samples=config.get("samples",{})
         if not isinstance(samples,dict) or not all(valid_vector(samples.get(s)) for s in STATES):
-            raise ValueError("Capture suporte vazio, placa desligada e placa com HI aceso.")
+            raise ValueError("Capture suporte vazio, placa desligada e placa com HI aceso. As capturas anteriores ficam salvas.")
         self.samples={s:tuple(samples[s]) for s in STATES}
         e,o,n=(self.samples[s] for s in STATES)
-        # The three fixture captures remain the only classification templates.
-        # Saved CHECK images can only veto cells affected by mode illumination.
-        phases=tuple(phase_samples)
-        if not all(valid_vector(v) for v in phases):
-            raise ValueError("Referências CHECK incompatíveis com a calibração do suporte.")
-        self.phase_reference_count=len(phases)
-        self.cells=[]
-        self.phase_excluded=0
+        cells=[]
         for i in range(GRID*GRID):
             if not outside_segments(i,excluded):
                 continue
             gap=min(cell_distance(e,o,i),cell_distance(e,n,i))
             variation=cell_distance(o,n,i)
-            if gap >= MIN_SEPARATION and variation <= min(12.,gap*.35):
-                # Require each physical detail to remain close to BOTH seated
-                # calibration images and far from empty in every saved phase.
-                if any(max(cell_distance(v,o,i),cell_distance(v,n,i)) > min(12.,gap*.35)
-                       or cell_distance(v,e,i) < MIN_SEPARATION
-                       for v in phases):
-                    self.phase_excluded+=1
-                    continue
-                self.cells.append(i)
+            if gap>=MIN_SEPARATION and variation<=min(12.,gap*.35):
+                cells.append((i,min(25.,gap*.35),gap*.25))
+        self.cells=tuple(i for i,_,_ in cells)
         if (len(self.cells)<MIN_CELLS or len({i%GRID for i in self.cells})<2
                 or len({i//GRID for i in self.cells})<2):
-            raise ValueError("Recorte sem detalhes físicos estáveis suficientes. Amplie o recorte da câmera para incluir uma borda da placa/suporte e recapture as referências.")
-        self.cells=tuple(self.cells)
+            raise ValueError(f"Imagem original: {len(self.cells)}/{MIN_CELLS} detalhes físicos estáveis fora do display. "
+                             "Referências salvas. Confira iluminação fixa e ausência de mãos durante as capturas. "
+                             "Não altere o recorte dos CHECKS. Se não houver contraste físico visível, será necessário um sensor de presença.")
+        self._cells=tuple(cells)
         self.presence_gap=min(self._distance(e,o),self._distance(e,n))
         self.presence_variation=self._distance(o,n)
 
@@ -98,25 +78,28 @@ class FixtureModel:
         if not valid_vector(presence):
             return UNKNOWN,{}
         e,o,n=(self.samples[s] for s in STATES)
-        a=self._distance(presence,e)
-        b=min(self._distance(presence,o),self._distance(presence,n))
+        total_e=total_o=total_n=0.
         empty_votes=present_votes=0
-        for i in self.cells:
+        for i,tolerance,margin in self._cells:
             de=cell_distance(presence,e,i)
-            dp=min(cell_distance(presence,o,i),cell_distance(presence,n,i))
-            gap=min(cell_distance(e,o,i),cell_distance(e,n,i))
-            if min(de,dp)<=min(25.,gap*.35) and abs(de-dp)>=gap*.25:
-                empty_votes += de<dp
-                present_votes += dp<de
+            do=cell_distance(presence,o,i)
+            dn=cell_distance(presence,n,i)
+            total_e+=de
+            total_o+=do
+            total_n+=dn
+            dp=min(do,dn)
+            if min(de,dp)<=tolerance and abs(de-dp)>=margin:
+                empty_votes+=de<dp
+                present_votes+=dp<de
+        count=len(self.cells)
+        a=total_e/count
+        b=min(total_o,total_n)/count
         state=UNKNOWN
-        # Both aggregate distance and broad local agreement must support
-        # the same class. Ambiguity never releases an inspection lock.
         if min(a,b)<=min(25.,self.presence_gap*.35) and abs(a-b)>=self.presence_gap*.25:
-            if a<b and empty_votes>=.85*len(self.cells):
+            if a<b and empty_votes>=.85*count:
                 state=EMPTY
-            elif b<a and present_votes>=.85*len(self.cells):
+            elif b<a and present_votes>=.85*count:
                 state=PRESENT
-        return state,{"empty_distance":round(a,2),"present_distance":round(b,2),
-                      "stable_cells":len(self.cells),"phase_reference_count":self.phase_reference_count,
-                      "phase_excluded":self.phase_excluded,"empty_votes":empty_votes,
-                      "present_votes":present_votes}
+        return state,{"source":"full_context","empty_distance":round(a,2),
+                      "present_distance":round(b,2),"stable_cells":count,
+                      "empty_votes":empty_votes,"present_votes":present_votes}

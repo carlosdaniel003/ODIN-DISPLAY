@@ -377,10 +377,10 @@ class InspectionPanel(QGroupBox):
                 self._fixture_status()
                 self._buttons()
                 return
-            token,image=sampled
+            token,full,image=sampled
             if token == self.fixture.last_token:
                 return
-            presence,self.fixture_distances=self.fixture_model.classify(read_fixture(image))
+            presence,self.fixture_distances=self.fixture_model.classify(read_fixture(full))
             event=self.fixture.observe(token,time.monotonic(),presence)
             if event == "removed":
                 self.clear_result()

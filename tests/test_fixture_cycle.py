@@ -97,10 +97,10 @@ class CycleTests(unittest.TestCase):
 
 
 class FixtureModelTests(unittest.TestCase):
-    masks=[{"id":"MASK_001","roi":[.3,.3,.3,.3]}]
+    roi=(.3,.3,.3,.3)
 
     def config(self):
-        c=presence_config(None,self.masks)
+        c=presence_config(None,self.roi)
         c["samples"]={"empty":[20]*LENGTH,"off":[100]*LENGTH,"on":[105]*LENGTH}
         return c
 
@@ -112,29 +112,41 @@ class FixtureModelTests(unittest.TestCase):
         self.assertEqual(m.classify(v(105))[0],PRESENT)
         self.assertEqual(m.classify(v(60))[0],UNKNOWN)
 
-    def test_luminous_mask_does_not_affect_presence(self):
+    def test_original_context_succeeds_when_crop_has_no_physical_details(self):
+        c=self.config()
+        # The display area itself is identical when empty and OFF.
+        for y in range(15,28):
+            for x in range(15,28):
+                k=(y*GRID+x)*3
+                c["samples"]["off"][k:k+3]=[20]*3
+                c["samples"]["on"][k:k+3]=[255]*3
+        m=FixtureModel(c)
+        self.assertGreaterEqual(len(m.cells),16)
+        self.assertEqual(m.classify(c["samples"]["off"])[0],PRESENT)
+        self.assertEqual(m.classify(c["samples"]["on"])[0],PRESENT)
+        self.assertEqual(m.classify(c["samples"]["empty"])[0],EMPTY)
+
+    def test_full_crop_light_changes_do_not_affect_presence(self):
         c=self.config()
         m=FixtureModel(c)
         bright=list(c["samples"]["off"])
-        for y in range(10,19):
-            for x in range(10,19):
+        for y in range(15,28):
+            for x in range(15,28):
                 k=(y*GRID+x)*3
-                bright[k:k+3]=[255,255,255]
+                bright[k:k+3]=[255]*3
         self.assertEqual(m.classify(bright)[0],PRESENT)
-        self.assertTrue(all(not (10<=i%GRID<19 and 10<=i//GRID<19) for i in m.cells))
+        self.assertTrue(all(not (15<=i%GRID<28 and 15<=i//GRID<28) for i in m.cells))
 
-    def test_old_independent_roi_requires_recapture(self):
-        old={"version":2,"rois":{"presence":[0,0,.2,.2]},
-             "samples":{"empty":{"presence":[20]*768}}}
-        c=presence_config(old,self.masks)
+    def test_old_crop_only_requires_one_time_capture(self):
+        old={"version":3,"excluded":[list(self.roi)],"samples":{"empty":[20]*3072}}
+        c=presence_config(old,self.roi)
         self.assertEqual(c["samples"],{})
-        self.assertEqual(c["version"],3)
+        self.assertEqual(c["version"],4)
 
-    def test_mask_geometry_change_requires_recapture(self):
+    def test_geometry_change_requires_new_profile(self):
         c=self.config()
-        self.assertEqual(presence_config(c,self.masks),c)
-        changed=[{"id":"MASK_001","roi":[.4,.3,.3,.3]}]
-        self.assertEqual(presence_config(c,changed)["samples"],{})
+        self.assertEqual(presence_config(c,self.roi),c)
+        self.assertEqual(presence_config(c,(.4,.3,.3,.3))["samples"],{})
 
     def test_unstable_physical_features_reject(self):
         c=self.config()
@@ -149,12 +161,12 @@ class FixtureModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             FixtureModel(c)
 
-    def test_only_luminous_region_differs_rejects(self):
+    def test_only_display_differs_rejects(self):
         c=self.config()
         c["samples"]["off"]=[20]*LENGTH
         c["samples"]["on"]=[20]*LENGTH
-        for y in range(10,19):
-            for x in range(10,19):
+        for y in range(15,28):
+            for x in range(15,28):
                 k=(y*GRID+x)*3
                 c["samples"]["off"][k:k+3]=[100]*3
                 c["samples"]["on"][k:k+3]=[105]*3
@@ -166,27 +178,3 @@ class FixtureModelTests(unittest.TestCase):
         del c["samples"]["on"]
         with self.assertRaises(ValueError):
             FixtureModel(c)
-
-
-    def test_other_check_photos_veto_light_sensitive_cells(self):
-        c=self.config()
-        blue=list(c["samples"]["off"])
-        # Brightness changes away from HI masks in one third of the crop.
-        for i in range(GRID*GRID):
-            if i%GRID<12:
-                blue[3*i:3*i+3]=[200]*3
-        before=FixtureModel(c)
-        self.assertEqual(before.classify(blue)[0],UNKNOWN)
-        model=FixtureModel(c,[blue])
-        self.assertGreater(model.phase_excluded,0)
-        self.assertEqual(model.phase_reference_count,1)
-        self.assertEqual(model.classify(blue)[0],PRESENT)
-        self.assertEqual(model.classify(c["samples"]["empty"])[0],EMPTY)
-        self.assertEqual(model.classify([60]*LENGTH)[0],UNKNOWN)
-
-    def test_other_check_photo_cannot_create_new_presence_evidence(self):
-        c=self.config()
-        # Additional CHECK reference visually indistinguishable from empty
-        # cannot become a positive presence template.
-        with self.assertRaises(ValueError):
-            FixtureModel(c,[c["samples"]["empty"]])

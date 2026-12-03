@@ -19,7 +19,8 @@ from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
 from .fixture_dialog import FixtureDialog
 from .fixture_model import FixtureModel,presence_config
-from .fixture_reader import reference_samples
+from .fixture_reader import split_fixture_frame
+from .fixture_store import FixtureStore
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -423,8 +424,13 @@ class MainWindow(QMainWindow):
         if dialog.changed:
             self._focus = dialog.focus
             self._save_profile()
-            self._settings.remove("fixture/calibration")
-            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
+            try:
+                key=self._inspection_key()
+                if key:
+                    self._fixture_store(key).invalidate()
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                QMessageBox.warning(self,"Suporte",f"Falha ao invalidar suporte: {exc}. Não use ciclo automático até recalibrar.")
+            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool),error="Foco/exposição alterados; recalibre o suporte.")
             self._invalidate_calibration()
             self._update_focus_target()
         dialog.deleteLater()
@@ -536,68 +542,71 @@ class MainWindow(QMainWindow):
         self._settings.setValue("fixture/enabled",bool(enabled))
         self._inspection_lock(self.inspection.busy)
 
-    def _fixture_inputs(self):
-        plan,images,mismatch=self._load_check_data(include_images=True)
-        if mismatch or plan is None or not plan["masks"]:
-            raise ValueError("Configure os CHECKS no recorte atual antes de calibrar o suporte.")
-        return plan["masks"],reference_samples(plan,images,self._diagram_size())
+    def _fixture_store(self,key):
+        root=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        if not root:
+            raise OSError("Diretório local do suporte indisponível.")
+        return FixtureStore(Path(root),key)
 
-    def _fixture_config(self):
-        try:
-            data=json.loads(str(self._settings.value("fixture/calibration","{}")))
-            if data.get("geometry") == self._inspection_key():
-                return data.get("config")
-        except (ValueError,TypeError,AttributeError):
-            pass
-        return None
+    def _fixture_snapshot(self):
+        image=self.camera.latest_image(max_age=.5)
+        if image is None or self._inspection_key() is None:
+            return None
+        token=self.camera.frame_id
+        full,crop=split_fixture_frame(image,self.video.rotation,self.video.roi)
+        return token,full,crop
 
     def _load_fixture(self):
+        key=self._inspection_key()
         error=""
         try:
-            masks,phase_samples=self._fixture_inputs()
-            config=presence_config(self._fixture_config(),masks)
-            model=FixtureModel(config,phase_samples)
+            record=self._fixture_store(key).load()
+            config=presence_config(record.get("active"),self.video.roi)
+            model=FixtureModel(config)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             model=None
             error=str(exc)
         enabled=self._settings.value("fixture/enabled",False,type=bool)
-        self.inspection.configure_fixture(model,self._inspection_key(),self._inspection_snapshot,enabled,error=error)
+        self.inspection.configure_fixture(model,key,self._fixture_snapshot,enabled,error=error)
 
     def _configure_fixture(self):
         if self.inspection.busy:
             return
         key=self._inspection_key()
-        frame=self._inspection_snapshot()
+        frame=self._fixture_snapshot()
         if key is None or frame is None:
             QMessageBox.warning(self,"Suporte","Aguarde um frame recente.")
             return
+        roi=tuple(self.video.roi)
         try:
-            masks,phase_samples=self._fixture_inputs()
+            store=self._fixture_store(key)
+            record=store.load()
         except (OSError,ValueError,TypeError,KeyError) as exc:
             QMessageBox.warning(self,"Suporte",str(exc))
             return
         def snapshot():
-            current=self._inspection_snapshot() if key == self._inspection_key() else None
+            current=self._fixture_snapshot() if key==self._inspection_key() else None
             return current[1] if current else None
-        dialog=FixtureDialog(snapshot,frame[1],masks,self._fixture_config(),self,phase_samples=phase_samples)
+        def save_draft(config):
+            if key!=self._inspection_key():
+                raise ValueError("Geometria mudou; referência não salva.")
+            store.save_draft(config)
+        dialog=FixtureDialog(snapshot,frame[1],roi,record.get("draft") or record.get("active"),self,save_draft=save_draft)
         if dialog.exec()!=dialog.DialogCode.Accepted:
             return
-        if self._inspection_key()!=key:
-            QMessageBox.warning(self,"Suporte","Geometria alterada. Calibração não salva.")
+        if key!=self._inspection_key():
+            QMessageBox.warning(self,"Suporte","Geometria alterada. Calibração não ativada.")
             return
         try:
-            model=FixtureModel(dialog.config,phase_samples)
-        except (ValueError,TypeError,KeyError) as exc:
-            QMessageBox.warning(self,"Suporte",str(exc))
+            model=FixtureModel(dialog.config)
+            store.commit(dialog.config)
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            QMessageBox.warning(self,"Suporte",f"Não foi possível salvar a calibração ativa: {exc}")
             return
-        self._settings.setValue("fixture/calibration",json.dumps({"geometry":key,"config":dialog.config}))
         self._settings.setValue("fixture/enabled",False)
         self._settings.sync()
-        if self._settings.status() != QSettings.Status.NoError:
-            QMessageBox.warning(self,"Suporte","Não foi possível persistir a calibração. Ciclo não ativado.")
-            return
-        self.inspection.configure_fixture(model,key,self._inspection_snapshot,False)
-        self.status.setText("SUPORTE CONFIGURADO — marque Ciclo automático.")
+        self.inspection.configure_fixture(model,key,self._fixture_snapshot,False)
+        self.status.setText("SUPORTE CONFIGURADO E SALVO — marque Ciclo automático.")
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
@@ -688,7 +697,10 @@ class MainWindow(QMainWindow):
         """Read the stored structure only on configuration/geometry events."""
         key = self._inspection_key()
         if not self.inspection.busy and self.inspection.fixture_key != key:
-            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
+            if key:
+                self._load_fixture()
+            else:
+                self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
         if not key:
             self.display_diagram.set_layout((),message="Aguardando geometria da câmera.")
             return
