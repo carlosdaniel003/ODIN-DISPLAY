@@ -25,3 +25,5 @@ Visualização principal: câmera limpa e desenho vetorial independente, ligado 
 CHECK intermitente: não reprovar pelo apagamento normal, confirmar mesmo candidato em duas janelas acesas separadas por OFF comprovado; preservar todas as proteções de identidade visual. Não acumular evidência após perda de frames ou alteração do candidato.
 
 NG intermitente: incerteza alheia ao defeito pode ser tolerada exclusivamente para NG sob testemunhas positivas suficientes e dois pulsos; nunca para OK. Registrar amostras estritas, evidência de tolerância e histórico limitado; não alterar calibrações.
+
+NG intermitente (revisão após vídeo): dois pulsos, cada um com três frames válidos e 200 ms de evidência do mesmo defeito; mínimo de dois terços dos demais ON confirmados, duas testemunhas ON novas comuns e distância mínima de dois bits confiáveis de cada fase alternativa. A estabilidade de OK permanece configurável e integral. Não usar vídeo comprimido como referência de calibração.

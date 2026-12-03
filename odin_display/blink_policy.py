@@ -3,7 +3,7 @@ MIN_DARK = .35
 MAX_DARK = 1.8
 EDGE_GRACE = .30
 MAX_LIT = 1.6
-MIN_PULSE = .30
+MIN_PULSE = .20
 
 
 def is_blinking(check):

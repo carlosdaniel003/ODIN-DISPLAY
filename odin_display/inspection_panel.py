@@ -270,6 +270,8 @@ class InspectionPanel(QGroupBox):
                         detail += " | Suspeita: "+", ".join(diagnostic["failed_ids"])
                     if diagnostic.get("unknown_ids"):
                         detail += " | Incertos: "+", ".join(diagnostic["unknown_ids"])
+                    if diagnostic.get("reason") in ("candidate","weak_transition","ambiguous") and "lit_required" in diagnostic:
+                        detail += f" | ON confirmados: {diagnostic['lit_conforming']}/{diagnostic['lit_required']} mínimos"
                 if diagnostic["reason"] == "candidate":
                     detail += f" {diagnostic['stable_ms']}/{diagnostic['required_ms']} ms"
             else:

@@ -53,7 +53,7 @@ def assess_blink(ids, targets, index, observed, calibrated, readings, limits):
     remaining = sum(v == ON for i,v in enumerate(target) if i != bad)
     witnesses = [ids[i] for i in lit if previous[i] == OFF]
     info.update(new_on_witnesses=witnesses,lit_conforming=len(lit),
-                lit_required=max(2,math.ceil(.75*remaining)))
+                lit_required=max(2,math.ceil(2*remaining/3)))
     if len(witnesses)<2 or len(lit)<info["lit_required"]:
         return result("weak_transition")
     alternatives = [t for i,t in enumerate(targets) if i != index]+[(OFF,)*len(ids)]

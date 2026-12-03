@@ -294,7 +294,9 @@ class Sequence:
             kind = "off" if self.blink_dark else diagnostic["reason"]
             if kind == "off" and not self.blink_dark:
                 kind = "unknown"
-            required = max(duration,MIN_PULSE)
+            # NG is confirmed twice, so use an independent short lit-window
+            # requirement rather than the continuous OK stability setting.
+            required = MIN_PULSE
             failure = diagnostic.get("failure")
             blink_reject = self.blink.observe(failure,now,kind,required,
                                                diagnostic.get("new_on_witnesses",()))
