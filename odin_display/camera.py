@@ -261,8 +261,10 @@ class CameraSession(QObject):
         mode = choose_focus(self._focus_preference, controls["auto_focus"], controls["manual_focus"])
         if self._native_focus is not None and mode["mode"] in ("manual", "auto"):
             try:
-                state = self._native_focus.apply(mode["mode"],mode.get("distance"))
+                state = self._native_focus.apply(mode["mode"],mode.get("distance"),mode.get("raw"))
                 self._native_focus_error = None
+                if mode["mode"] == "manual":
+                    self._focus_preference = {"mode":"manual","raw":state.value}
                 self._focus_description = ("Foco automático: Windows KS (modo confirmado)"
                                            if mode["mode"] == "auto" else
                                            f"Foco manual: Windows KS | valor {state.value}")
@@ -271,8 +273,10 @@ class CameraSession(QObject):
                 self._focus_description = "Foco Windows KS: comando não confirmado"
         elif mode["mode"] == "manual":
             camera.setFocusMode(QCamera.FocusMode.FocusModeManual)
-            camera.setFocusDistance(mode["distance"])
-            if camera.focusMode() == QCamera.FocusMode.FocusModeManual and abs(camera.focusDistance()-mode["distance"]) <= .02:
+            distance = mode.get("distance", controls["focus_distance"])
+            camera.setFocusDistance(distance)
+            if camera.focusMode() == QCamera.FocusMode.FocusModeManual and abs(camera.focusDistance()-distance) <= .02:
+                self._focus_preference = {"mode":"manual","distance":camera.focusDistance()}
                 self._focus_description = f"Foco manual: {camera.focusDistance():.3f}"
             else:
                 self._focus_description = "Foco manual não confirmado pelo driver"

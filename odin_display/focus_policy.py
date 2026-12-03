@@ -4,6 +4,9 @@ import math
 
 def normalize_focus(value):
     if isinstance(value, dict) and value.get("mode") == "manual":
+        raw = value.get("raw")
+        if type(raw) is int and -(2**31) <= raw < 2**31:
+            return {"mode":"manual","raw":raw}
         try:
             distance = float(value["distance"])
             if math.isfinite(distance) and 0 <= distance <= 1:

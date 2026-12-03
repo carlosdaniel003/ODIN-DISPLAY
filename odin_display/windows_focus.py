@@ -45,6 +45,7 @@ def parse_range(data):
     if size < 40 or size > len(data) or count > 64 or not access & SET:
         return None
     offset = 40
+    ranges = []
     for _ in range(count):
         if offset+16 > size:
             return None
@@ -53,12 +54,17 @@ def parse_range(data):
         end = offset + item_size*items
         if end > size:
             return None
-        if kind == 2 and item_size == 16 and items == 1:
-            step, _reserved, lo, hi = struct.unpack_from("<IIii",data,offset)
-            if step > 0 and hi > lo and hi-lo >= step:
-                return FocusRange(lo,hi,step)
+        if kind in (1,2) and item_size == 16 and items == 1:
+            step, reserved, lo, hi = struct.unpack_from("<IIii",data,offset)
+            if reserved == 0 and 0 < step <= hi-lo:
+                ranges.append(FocusRange(lo,hi,step))
+        elif kind == 1 and item_size == 8 and items == 1:
+            lo, hi = struct.unpack_from("<ii",data,offset)
+            if hi > lo:
+                ranges.append(FocusRange(lo,hi,1))
         offset = end
-    return None
+    # Do not join disjoint or contradictory ranges.
+    return ranges[0] if ranges and all(r == ranges[0] for r in ranges) else None
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,7 @@ class WindowsFocus:
         self.range = None
         self.state = None
         self.error = None
+        self.range_queries = []
         self._kernel = ctypes.WinDLL("kernel32",use_last_error=True)
         self._kernel.CreateFileW.argtypes = [wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
         self._kernel.CreateFileW.restype = wintypes.HANDLE
@@ -115,15 +122,44 @@ class WindowsFocus:
         request = CONTROL.pack(PROPERTY_SET,FOCUS_ID,GET,0,0,0)
         return parse_state(self._io(handle,request,CONTROL.size))
 
+    def _query_range(self,handle):
+        self.range_queries = []
+        # Some drivers require the full camera control structure, others
+        # accept just KSPROPERTY. Try both with the documented size negotiation.
+        requests = [
+            ("property", struct.pack("<16sII",PROPERTY_SET,FOCUS_ID,BASIC_SUPPORT)),
+            ("camera_control", CONTROL.pack(PROPERTY_SET,FOCUS_ID,BASIC_SUPPORT,0,0,0)),
+        ]
+        for name,request in requests:
+            sizes = [40, 4096]
+            attempted = set()
+            while sizes:
+                size = sizes.pop(0)
+                if size in attempted:
+                    continue
+                attempted.add(size)
+                entry = {"request":name,"buffer_size":size}
+                self.range_queries.append(entry)
+                try:
+                    data = self._io(handle,request,size)
+                    entry["returned"] = len(data)
+                    entry["hex"] = data[:256].hex()
+                    if len(data) >= 8:
+                        declared = struct.unpack_from("<I",data,4)[0]
+                        if 40 < declared <= 65536 and declared not in attempted:
+                            sizes.insert(0,declared)
+                    result = parse_range(data)
+                    if result is not None:
+                        return result
+                except OSError as exc:
+                    entry["winerror"] = getattr(exc,"winerror",None)
+        return None
+
     def probe(self):
         handle = self._open()
         try:
             self.state = self._get(handle)
-            try:
-                request = struct.pack("<16sII",PROPERTY_SET,FOCUS_ID,BASIC_SUPPORT)
-                self.range = parse_range(self._io(handle,request,4096))
-            except OSError:
-                self.range = None
+            self.range = self._query_range(handle)
             self.error = None
         finally:
             self._kernel.CloseHandle(handle)
@@ -135,9 +171,9 @@ class WindowsFocus:
 
     @property
     def manual(self):
-        return bool(self.state and self.state.capabilities & MANUAL and self.range)
+        return bool(self.state and self.state.capabilities & MANUAL)
 
-    def apply(self,mode,distance=None):
+    def apply(self,mode,distance=None,raw=None):
         if mode == "auto" and self.auto:
             flag = AUTO
         elif mode == "manual" and self.manual:
@@ -147,7 +183,23 @@ class WindowsFocus:
         handle = self._open()
         try:
             current = self._get(handle)
-            value = current.value if flag == AUTO else self.range.raw(distance)
+            if flag == AUTO:
+                value = current.value
+            elif raw is not None:
+                if type(raw) is not int or not -(2**31) <= raw < 2**31:
+                    raise ValueError("Invalid raw focus")
+                if self.range and (not self.range.minimum <= raw <= self.range.maximum
+                                   or (raw-self.range.minimum)%self.range.step):
+                    raise ValueError("Focus outside reported range")
+                # When the range is unknown, only accept the value read back
+                # from the driver, or a one-unit operator-requested step.
+                if not self.range and abs(raw-current.value)>1:
+                    raise ValueError("Unknown focus range: only adjacent values allowed")
+                value = raw
+            elif self.range:
+                value = self.range.raw(distance)
+            else:
+                value = current.value
             data = CONTROL.pack(PROPERTY_SET,FOCUS_ID,SET,value,flag,0)
             self._io(handle,data,CONTROL.size,initial=data)
             self.state = self._get(handle)
@@ -171,4 +223,5 @@ class WindowsFocus:
             "focus_raw": state.value if state else None,
             "focus_range": [r.minimum,r.maximum,r.step] if r else None,
             "focus_capabilities": state.capabilities if state else None,
+            "focus_range_queries": self.range_queries,
         }

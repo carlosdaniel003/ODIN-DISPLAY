@@ -1,8 +1,9 @@
 """Native camera controls with live cropped preview and saved focus preference."""
 import json
+from PyQt6.QtCore import Qt
 
 from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
-                             QLabel, QPushButton, QVBoxLayout)
+                             QLabel, QPushButton, QVBoxLayout, QSlider, QHBoxLayout, QWidget)
 
 from .preview import LivePreview
 from .focus_policy import normalize_focus
@@ -53,15 +54,35 @@ class CameraSettingsDialog(QDialog):
             selected = self.mode.findData("manual")
         self.mode.setCurrentIndex(max(0,selected))
         form.addRow("Foco", self.mode)
-        self.distance = QDoubleSpinBox()
-        self.distance.setRange(0, 1)
-        self.distance.setDecimals(3)
-        native_range = values.get("focus_range")
-        self.distance.setSingleStep(max(.001, native_range[2]/(native_range[1]-native_range[0])) if native_range else .01)
-        self.distance.setKeyboardTracking(False)
-        self.distance.setValue(values.get("focus_distance", 1))
-        self.distance.setEnabled(self.mode.currentData() == "manual")
-        form.addRow("Distância de foco (0–1)", self.distance)
+        self.native = values.get("focus_backend") == "Windows KS"
+        self.native_range = values.get("focus_range")
+        self.unknown_range = self.native and not self.native_range
+        self.distance = QSlider(Qt.Orientation.Horizontal)
+        self.distance.setTracking(False)
+        self.value_label = QLabel()
+        self.minus = QPushButton("−")
+        self.plus = QPushButton("+")
+        self.minus.clicked.connect(lambda: self._step(-1))
+        self.plus.clicked.connect(lambda: self._step(1))
+        if self.native_range:
+            lo,hi,step = self.native_range
+            self.distance.setRange(0,(hi-lo)//step)
+            self.distance.setValue(round((values.get("focus_raw",lo)-lo)/step))
+        elif not self.native:
+            self.distance.setRange(0,1000)
+            self.distance.setValue(round(values.get("focus_distance",0)*1000))
+        else:
+            self.distance.setRange(0,0)
+        self.distance.setSingleStep(1)
+        control = QWidget()
+        bar = QHBoxLayout(control)
+        bar.setContentsMargins(0,0,0,0)
+        bar.addWidget(self.minus)
+        bar.addWidget(self.distance,1)
+        bar.addWidget(self.plus)
+        bar.addWidget(self.value_label)
+        form.addRow("Ajuste de foco",control)
+        self._update_slider(values)
         self.focus_status = QLabel(camera.focus_description)
         self.focus_status.setWordWrap(True)
         form.addRow(self.focus_status)
@@ -84,7 +105,7 @@ class CameraSettingsDialog(QDialog):
         self.exposure.setEnabled(bool(values.get("exposure_supported")))
         self.exposure.valueChanged.connect(self._exposure)
         form.addRow("Compensação de exposição (EV)", self.exposure)
-        note = QLabel("Ajuste olhando a prévia. Para placa fixa, prefira foco manual e confirme a nitidez. "
+        note = QLabel("Arraste a barra e solte para aplicar. Use −/+ para ajuste fino. Se a faixa não for informada pelo driver, somente passos unitários a partir do valor real são permitidos. "
                       "O foco salvo é restaurado ao abrir a câmera. O driver pode não aceitar os controles. "
                       "Alterar foco ou exposição exige recapturar as referências CHECKS. "
                       "O valor manual não representa a posição medida pelo autofoco.")
@@ -100,6 +121,8 @@ class CameraSettingsDialog(QDialog):
         if values.get("focus_range"):
             lo,hi,step = values["focus_range"]
             text += f" | Faixa nativa: {lo}–{hi} | passo {step} | atual: {values.get('focus_raw')}"
+        if values.get("focus_backend") == "Windows KS" and not values.get("focus_range"):
+            text += f" | Faixa não informada | valor atual: {values.get('focus_raw')}"
         if values.get("focus_native_error"):
             text += " | " + values["focus_native_error"]
         return text
@@ -107,16 +130,58 @@ class CameraSettingsDialog(QDialog):
     def _disconnect_preview(self, *_):
         self.camera.frame_changed.disconnect(self.preview.update)
 
+    def _update_slider(self, values):
+        manual = self.mode.currentData() == "manual"
+        self.distance.setEnabled(manual and not self.unknown_range)
+        self.minus.setEnabled(manual)
+        self.plus.setEnabled(manual)
+        if self.native:
+            self.value_label.setText(str(values.get("focus_raw","—")))
+        else:
+            self.value_label.setText(f"{values.get('focus_distance',0):.3f}")
+
+    def _step(self, direction):
+        if self.mode.currentData() != "manual":
+            return
+        if self.unknown_range:
+            current = (self.camera.controls() or {}).get("focus_raw")
+            if type(current) is int:
+                self._apply_focus({"mode":"manual","raw":current+direction})
+        else:
+            self.distance.setValue(self.distance.value()+direction)
+
+    def _apply_focus(self, requested):
+        self.changed = True
+        self.camera.apply_focus(requested)
+        context = self.camera.focus_context()
+        self.focus = normalize_focus(context["requested"])
+        values = context["driver_controls"]
+        self.focus_status.setText(self.camera.focus_description)
+        self.backend_status.setText(self._backend_text(values))
+        self._update_slider(values)
+        if self.native_range and type(values.get("focus_raw")) is int:
+            lo,hi,step = self.native_range
+            self.distance.blockSignals(True)
+            self.distance.setValue(round((values["focus_raw"]-lo)/step))
+            self.distance.blockSignals(False)
+
     def _focus(self, *_):
         mode = self.mode.currentData()
-        self.distance.setEnabled(mode == "manual")
         if mode not in ("manual","auto"):
             return
-        self.changed = True
-        self.focus = normalize_focus({"mode":mode,"distance":self.distance.value()})
-        self.camera.apply_focus(self.focus)
-        self.focus_status.setText(self.camera.focus_description)
-        self.backend_status.setText(self._backend_text(self.camera.controls() or {}))
+        if mode == "auto":
+            requested = {"mode":"auto"}
+        elif self.native_range:
+            lo,hi,step = self.native_range
+            requested = {"mode":"manual","raw":lo+step*self.distance.value()}
+        elif self.unknown_range:
+            current = (self.camera.controls() or {}).get("focus_raw")
+            if type(current) is not int:
+                return
+            requested = {"mode":"manual","raw":current}
+        else:
+            requested = {"mode":"manual","distance":self.distance.value()/1000}
+        self._apply_focus(requested)
 
     def _refocus(self):
         index = self.mode.findData("auto")
