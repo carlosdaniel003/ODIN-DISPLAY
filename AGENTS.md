@@ -20,4 +20,4 @@ Edição visual: geometria de máscaras é comum a todos os CHECKS; alteração 
 
 Diagnóstico visual: validação estruturada compartilhada entre editor e início da sequência, sem critérios paralelos. Cores de estado esperado não significam aprovação; mostrar bloqueios e avisos de referência separadamente.
 
-Sobreposição na câmera principal: usar o frame efetivamente julgado e a fase pré-feed correspondente; nunca pintar observações antigas em frame diferente. Faixa de aprovação deriva exclusivamente dos resultados da Sequence. Sem leitura recente não afirmar estados. Sem novo timer ou classificador.
+Visualização principal: câmera limpa e desenho vetorial independente, ligado às máscaras por ID e geometria. Usar a fase pré-feed da última leitura no desenho, sem pintar observações sobre frames diferentes. Faixa de aprovação deriva exclusivamente dos resultados da Sequence. Sem leitura, segmentos neutros. Sem novo timer ou classificador.

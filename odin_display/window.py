@@ -1,5 +1,5 @@
 """Full-screen operator interface and composition."""
-from PyQt6.QtCore import QSettings, Qt, QTimer
+from PyQt6.QtCore import QSettings, Qt, QTimer, QSize
 from PyQt6.QtGui import QKeySequence, QShortcut
 from datetime import datetime
 from pathlib import Path
@@ -9,9 +9,10 @@ import json
 from PyQt6.QtCore import QStandardPaths
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
 from .preview import LivePreview
+from .display_diagram import DisplayDiagram
 from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
-from .view_geometry import FULL_ROI, normalize_roi, judgment_image
+from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi
 from .checks import new_plan
 from .check_editor import CheckEditor
 from .recipe_store import RecipeStore, structure_signature
@@ -142,7 +143,29 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.video)
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
-        layout.addWidget(viewport, 1)
+        comparison = QHBoxLayout()
+        comparison.setSpacing(12)
+        camera_panel = QVBoxLayout()
+        self.camera_heading = QLabel("CÂMERA AO VIVO")
+        self.camera_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
+        camera_panel.addWidget(self.camera_heading)
+        camera_panel.addWidget(viewport,1)
+        comparison.addLayout(camera_panel,1)
+        digital_panel = QVBoxLayout()
+        digital_heading = QLabel("DISPLAY DIGITAL | SEGMENTOS ANALISADOS")
+        digital_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
+        digital_panel.addWidget(digital_heading)
+        self.display_diagram = DisplayDiagram()
+        digital_panel.addWidget(self.display_diagram,1)
+        legend = QLabel('<span style="color:#22c55e">ACESO</span> &nbsp; '
+                        '<span style="color:#ef4444">APAGADO</span> &nbsp; '
+                        '<span style="color:#fb923c">INCERTO / DIVERGENTE</span> &nbsp; '
+                        '<span style="color:#94a3b8">SEM LEITURA</span>')
+        legend.setWordWrap(True)
+        legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        digital_panel.addWidget(legend)
+        comparison.addLayout(digital_panel,1)
+        layout.addLayout(comparison,1)
         self.inspection = InspectionPanel(self._load_inspection_data, self._inspection_snapshot, self._inspection_key,
                                           debug_context=self._debug_context)
         self.inspection.running_changed.connect(self._inspection_lock)
@@ -226,6 +249,7 @@ class MainWindow(QMainWindow):
         if self.camera.active_id == device_id:
             return
         self.inspection.clear_result()
+        self.display_diagram.set_layout((),message="Aguardando câmera.")
         self._load_profile(device_id)
         self._timeout.start()
         if not self.camera.open(device_id, self._format, self._focus, self._focus_target()):
@@ -240,6 +264,7 @@ class MainWindow(QMainWindow):
         self.status.setText(message)
         self.placeholder.setText(message)
         self.stack.setCurrentWidget(self.placeholder)
+        self.display_diagram.set_layout((),message="Aguardando câmera.")
         self.details.setText("ESC / F11 — tela cheia")
         if not self.camera.active_id:
             self._timeout.stop()
@@ -259,6 +284,8 @@ class MainWindow(QMainWindow):
         self.check_button.setEnabled(not self.inspection.running)
         self.inspection.set_available(True)
         self.stack.setCurrentWidget(self.video)
+        if not self.inspection.running:
+            self._refresh_display_layout()
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
         timing = f"  |  abertura: {elapsed:.0f} ms" if elapsed >= 0 else ""
@@ -328,6 +355,7 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._save_profile()
         self.video.update()
+        self._refresh_display_layout()
         self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
 
     def _select_roi(self):
@@ -335,6 +363,7 @@ class MainWindow(QMainWindow):
             self._cancel_roi()
             return
         self.video.begin_selection()
+        self.display_diagram.set_layout((),message="Ajustando recorte.")
         self.check_button.setEnabled(False)
         self.inspection.set_available(False)
         self.roi_button.setText("Cancelar recorte")
@@ -348,6 +377,7 @@ class MainWindow(QMainWindow):
             self.photo_button.setEnabled(bool(self.camera.active_id))
             self.check_button.setEnabled(bool(self.camera.active_id))
             self.inspection.set_available(bool(self.camera.active_id))
+            self._refresh_display_layout()
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):
@@ -356,6 +386,7 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._cancel_roi()
         self._save_profile()
+        self._refresh_display_layout()
         self.status.setText("Recorte salvo | Exibindo área de julgamento")
 
     def _reset_roi(self):
@@ -365,6 +396,7 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._save_profile()
         self.video.update()
+        self._refresh_display_layout()
 
     def _configure(self):
         if not self.camera.active_id or self.inspection.running:
@@ -393,6 +425,7 @@ class MainWindow(QMainWindow):
         self._format = key
         self._roi_size = None
         self.inspection.clear_result()
+        self.display_diagram.set_layout((),message="Aguardando novo formato.")
         self.camera.close()
         self._timeout.start()
         if not self.camera.open(device_id, key, self._focus, self._focus_target()):
@@ -544,6 +577,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "CHECKS", f"Falha ao salvar ({type(exc).__name__}); configuração anterior preservada.")
                 return
             self.inspection.clear_result()
+            self._refresh_display_layout()
             self.status.setText("Configuração CHECKS salva localmente.")
 
     def _invalidate_calibration(self):
@@ -561,8 +595,37 @@ class MainWindow(QMainWindow):
             self.inspection.set_available(False)
             QMessageBox.warning(self, "CHECKS", f"Falha ao invalidar calibração: {exc}. Dados preservados. Não inicie inspeção.")
 
+    def _diagram_size(self):
+        if not self._roi_size:
+            return None
+        width,height = self._roi_size
+        if self.video.rotation in (90,270):
+            width,height = height,width
+        return pixel_roi(QSize(width,height),self.video.roi).size()
+
+    def _refresh_display_layout(self):
+        """Read the stored structure only on configuration/geometry events."""
+        key = self._inspection_key()
+        if not key:
+            self.display_diagram.set_layout((),message="Aguardando geometria da câmera.")
+            return
+        try:
+            plan,_,mismatch = self._recipe_store().load(key,False)
+            message = ("Geometria alterada — confira as máscaras no editor."
+                       if mismatch else "")
+            self.display_diagram.set_layout((plan or {}).get("masks",()),self._diagram_size(),message)
+        except (OSError, ValueError, KeyError, TypeError):
+            self.display_diagram.set_layout((),message="Abra Configurar CHECKS para recuperar a receita.")
+
     def _show_inspection_visual(self,view,image):
-        self.video.set_inspection_view(view,image)
+        # Live camera remains clean and independent of the sampled schematic.
+        # Retain the explicitly frozen final evidence only after a verdict.
+        frozen = bool(view is not None and image is not None
+                      and self.inspection.sequence is not None
+                      and self.inspection.sequence.status in ("OK","NG"))
+        self.video.set_review_frame(image if frozen else None)
+        self.camera_heading.setText("CÂMERA | ÚLTIMO FRAME JULGADO" if frozen else "CÂMERA AO VIVO")
+        self.display_diagram.set_readings(view.masks if view else (),image.size() if image is not None else None)
         self.inspection_banner.setVisible(view is not None)
         self.inspection_caption.setVisible(view is not None)
         if view is None:
