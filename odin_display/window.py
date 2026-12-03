@@ -114,6 +114,20 @@ class MainWindow(QMainWindow):
         tools.addStretch()
         layout.addLayout(tools)
 
+        self.inspection_banner = QLabel()
+        self.inspection_banner.setTextFormat(Qt.TextFormat.PlainText)
+        self.inspection_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.inspection_banner.setWordWrap(True)
+        self.inspection_banner.hide()
+        layout.addWidget(self.inspection_banner)
+        self.inspection_caption = QLabel()
+        self.inspection_caption.setTextFormat(Qt.TextFormat.PlainText)
+        self.inspection_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.inspection_caption.setWordWrap(True)
+        self.inspection_caption.setStyleSheet("color:#cbd5e1;font-size:13px;")
+        self.inspection_caption.hide()
+        layout.addWidget(self.inspection_caption)
+
         viewport = QWidget()
         self.stack = QStackedLayout(viewport)
         self.stack.setContentsMargins(0, 0, 0, 0)
@@ -132,6 +146,7 @@ class MainWindow(QMainWindow):
         self.inspection = InspectionPanel(self._load_inspection_data, self._inspection_snapshot, self._inspection_key,
                                           debug_context=self._debug_context)
         self.inspection.running_changed.connect(self._inspection_lock)
+        self.inspection.visual_changed.connect(self._show_inspection_visual)
         layout.addWidget(self.inspection)
 
         footer = QHBoxLayout()
@@ -545,6 +560,23 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             self.inspection.set_available(False)
             QMessageBox.warning(self, "CHECKS", f"Falha ao invalidar calibração: {exc}. Dados preservados. Não inicie inspeção.")
+
+    def _show_inspection_visual(self,view,image):
+        self.video.set_inspection_view(view,image)
+        self.inspection_banner.setVisible(view is not None)
+        self.inspection_caption.setVisible(view is not None)
+        if view is None:
+            self.inspection_banner.clear()
+            self.inspection_caption.clear()
+            return
+        colors = {"ok":("#123526","#86efac"),"ng":("#401d25","#fda4af"),
+                  "active":("#10334a","#7dd3fc"),"neutral":("#17263a","#fbbf24")}
+        bg,fg = colors[view.tone]
+        style = f"background:{bg};color:{fg};font-size:21px;font-weight:700;padding:6px;border-radius:6px;"
+        if self.inspection_banner.styleSheet() != style:
+            self.inspection_banner.setStyleSheet(style)
+        self.inspection_banner.setText(view.headline)
+        self.inspection_caption.setText(view.caption)
 
     def _inspection_lock(self, running):
         active = bool(self.camera.active_id) and not self.video.selecting

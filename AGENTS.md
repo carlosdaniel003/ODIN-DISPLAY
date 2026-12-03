@@ -19,3 +19,5 @@ Exclusão explícita do último CHECK reinicia integralmente a receita ativa (m�
 Edição visual: geometria de máscaras é comum a todos os CHECKS; alteração de estado por clique é local ao CHECK. Não atribuir automaticamente estados de uma máscara nova aos CHECKS. Movimento invalida evidências ópticas da máscara em todos os CHECKS, sem modificar as expectativas; exclusão remove seus estados/evidências globalmente.
 
 Diagnóstico visual: validação estruturada compartilhada entre editor e início da sequência, sem critérios paralelos. Cores de estado esperado não significam aprovação; mostrar bloqueios e avisos de referência separadamente.
+
+Sobreposição na câmera principal: usar o frame efetivamente julgado e a fase pré-feed correspondente; nunca pintar observações antigas em frame diferente. Faixa de aprovação deriva exclusivamente dos resultados da Sequence. Sem leitura recente não afirmar estados. Sem novo timer ou classificador.

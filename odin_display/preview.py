@@ -4,6 +4,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from .view_geometry import FULL_ROI, fit_rect, orient, pixel_roi, selection_roi
+from .inspection_overlay import paint_masks
 
 
 class LivePreview(QWidget):
@@ -19,7 +20,14 @@ class LivePreview(QWidget):
         self._start = self._end = None
         self._fitted = QRectF()
         self._size = None
+        self._inspection_image = None
+        self._inspection_view = None
         self.setMinimumSize(100, 100)
+
+    def set_inspection_view(self,view,image):
+        self._inspection_view = view
+        self._inspection_image = image
+        self.update()
 
     def begin_selection(self):
         self.selecting = True
@@ -36,9 +44,16 @@ class LivePreview(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#020617"))
-        image = self.camera.latest_image() if self.camera else None
         self._fitted = QRectF()
         self._size = None
+        if not self.selecting and self._inspection_image is not None and self._inspection_view is not None:
+            image = self._inspection_image
+            fitted = fit_rect(image.size(), QRectF(self.rect()))
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(fitted,image)
+            paint_masks(painter,fitted,self._inspection_view.masks)
+            return
+        image = self.camera.latest_image() if self.camera else None
         if image is None:
             return
         image = orient(image, self.rotation)

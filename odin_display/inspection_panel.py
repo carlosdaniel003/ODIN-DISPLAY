@@ -9,10 +9,12 @@ from .segment_reader import read_observations, prepare_hybrid
 from .check_debug import build_debug, show_debug
 from .checks import new_plan
 from .check_progress_widget import CheckProgressWidget
+from .inspection_visual import build_view
 
 
 class InspectionPanel(QGroupBox):
     running_changed = pyqtSignal(bool)
+    visual_changed = pyqtSignal(object, object)
 
     def __init__(self, load_plan, snapshot, geometry_key, parent=None, debug_context=None):
         super().__init__("INSPEÇÃO DISPLAY", parent)
@@ -24,6 +26,8 @@ class InspectionPanel(QGroupBox):
         self.sequence = None
         self.key = None
         self.available = False
+        self._visual_frame = None
+        self._visual_phase = None
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         self.start_button = QPushButton("Iniciar sequência")
@@ -32,10 +36,13 @@ class InspectionPanel(QGroupBox):
         self.confirm_button.clicked.connect(self.confirm)
         self.stop_button = QPushButton("Cancelar")
         self.stop_button.clicked.connect(self.cancel)
+        self.live_button = QPushButton("Voltar à câmera ao vivo")
+        self.live_button.clicked.connect(self.release_frame)
+        self.live_button.setVisible(False)
         self.verdict = QLabel("SEM INSPEÇÃO")
         self.debug_button = QPushButton("Copiar debug")
         self.debug_button.clicked.connect(self._debug)
-        for b in (self.start_button,self.confirm_button,self.stop_button,self.debug_button,self.verdict):
+        for b in (self.start_button,self.confirm_button,self.stop_button,self.debug_button,self.live_button,self.verdict):
             bar.addWidget(b)
         bar.addStretch()
         layout.addLayout(bar)
@@ -66,19 +73,39 @@ class InspectionPanel(QGroupBox):
         self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
         self.check_progress.render(None)
         self.detail.clear()
+        self._clear_visual_frame()
+        self._publish_visual()
         self._buttons()
 
     def set_available(self, available):
         self.available = bool(available)
-        if not available and self.running:
-            self.cancel()
+        if not available:
+            if self.running:
+                self.cancel()
+            self._clear_visual_frame()
+            self._publish_visual()
         self._buttons()
+
+    def _clear_visual_frame(self):
+        self._visual_frame = None
+        self._visual_phase = None
+
+    def _publish_visual(self):
+        view = build_view(self.sequence,self._visual_phase)
+        self.live_button.setVisible(bool(self.sequence and self.sequence.terminal and self._visual_frame is not None))
+        self.visual_changed.emit(view,self._visual_frame)
+
+    def release_frame(self):
+        if self.sequence is not None and self.sequence.terminal:
+            self._clear_visual_frame()
+            self._publish_visual()
 
     def _buttons(self):
         self.start_button.setEnabled(self.available and not self.running)
         self.confirm_button.setEnabled(
             self.running and self.sequence.status == "AGUARDANDO"
             and not self.sequence.confirmed and bool(self.sequence.observed)
+            and self._visual_phase == self.sequence.index
             and all(v != UNKNOWN for v in self.sequence.observed.values())
         )
         self.stop_button.setEnabled(self.running)
@@ -105,6 +132,7 @@ class InspectionPanel(QGroupBox):
         self.key = self.geometry_key()
         if self.key is None:
             return
+        self._clear_visual_frame()
         self.sequence = Sequence(plan, hybrid)
         self.running_changed.emit(True)
         self.timer.start()
@@ -127,7 +155,7 @@ class InspectionPanel(QGroupBox):
         self.debug_button.setText("Debug copiado")
 
     def confirm(self):
-        if not self.running:
+        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index:
             return
         name = self.sequence.current["name"] if self.sequence.current else ""
         pattern = tuple(self.sequence.observed.get(mid, UNKNOWN) for mid in self.sequence.ids)
@@ -138,6 +166,7 @@ class InspectionPanel(QGroupBox):
             answer = QMessageBox.question(self, "Confirmar fase", f"Confirma que a placa está energizada, alinhada e na fase {name}, mesmo se houver defeito?")
             if self.running:
                 self.sequence.missing()
+                self._clear_visual_frame()
                 if answer == QMessageBox.StandardButton.Yes and self.key == self.geometry_key():
                     self.sequence.confirm_phase(pattern)
         finally:
@@ -148,6 +177,7 @@ class InspectionPanel(QGroupBox):
     def cancel(self):
         if self.running:
             self.sequence.cancel()
+            self._clear_visual_frame()
             self.finish()
         self._buttons()
 
@@ -165,13 +195,18 @@ class InspectionPanel(QGroupBox):
         frame = self.snapshot()
         if frame is None:
             self.sequence.missing()
+            self._clear_visual_frame()
             self.render()
             return
         token, image = frame
         if token == self.sequence.last_token:
             return
+        phase = -1 if self.sequence.status == "ARMAR_OFF" else self.sequence.index
         readings, spatial = read_observations(image,self.sequence.plan["masks"],self.sequence.hybrid)
         self.sequence.feed(token,time.monotonic(),readings,spatial)
+        # Store exactly the evaluated crop and its pre-feed phase: feed can advance.
+        self._visual_frame = image
+        self._visual_phase = phase
         if self.sequence.terminal:
             self.finish()
         else:
@@ -180,6 +215,7 @@ class InspectionPanel(QGroupBox):
     def render(self):
         s = self.sequence
         self.check_progress.render(s)
+        self._publish_visual()
         if s is None:
             self._buttons()
             return
