@@ -76,3 +76,18 @@ class AtlasTests(unittest.TestCase):
         image=np.zeros(self.shape,np.uint8)
         cv2.rectangle(image,(60,40),(100,50),255,-1)
         self.assertLessEqual(len(components(image)),1)
+
+
+    def test_v5_atlas_uses_same_nominal_geometry(self):
+        a=range(7)
+        b=range(1,8)
+        refs=[("A",self.image(a,2,-3),{str(i):"on" for i in a}),
+              ("B",self.image(b,-3,2),{str(i):"on" for i in b})]
+        atlas=compile_atlas(self.masks,refs,version=5)
+        self.assertEqual(atlas.extractor_version,5)
+        self.assertEqual(atlas.learned,8)
+        result,details=align_atlas(atlas,self.image(b,4,-3),self.masks)
+        self.assertTrue(result.accepted,(result,details))
+        np.testing.assert_allclose(result.matrix,[[1,0,4],[0,1,-3]],atol=.5)
+        self.assertNotIn("0",result.inliers)
+        self.assertEqual(details["extraction"]["landmarks"],7)

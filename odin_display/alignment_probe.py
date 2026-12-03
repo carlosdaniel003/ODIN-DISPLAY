@@ -83,7 +83,7 @@ def photometry_summary(samples,states):
     return summary
 
 
-def probe(recipe,image,check,output=None,*,version=4):
+def probe(recipe,image,check,output=None,*,version=5):
     plan,images=ReferenceStore(recipe).load(True)
     if plan is None:
         raise ValueError("Receita não encontrada. Informe --recipe se necessário.")
@@ -104,14 +104,14 @@ def probe(recipe,image,check,output=None,*,version=4):
     current=decode(Path(image).read_bytes())
     atlas_details=None
     compile_ms=0.
-    if version==4 and check.casefold()!="off":
+    if version in (4,5) and check.casefold()!="off":
         references=[]
         for c in plan["checks"]:
             digest=(c.get("reference_image") or {}).get("sha256")
             if digest in images:
                 references.append((c["name"],decode(images[digest]),c["states"]))
         started=time.perf_counter()
-        atlas=compile_atlas(plan["masks"],references)
+        atlas=compile_atlas(plan["masks"],references,version=version)
         compile_ms=(time.perf_counter()-started)*1000
         started=time.perf_counter()
         result,atlas_details=align_atlas(atlas,current,plan["masks"])
@@ -122,7 +122,7 @@ def probe(recipe,image,check,output=None,*,version=4):
     report={"schema":f"odin-alignment-probe-v{version}","check":check,"accepted":result.accepted,
             "mask_count":len(plan["masks"]),"elapsed_ms":round(elapsed,2),
             **asdict(result),"diagnostic_only":True}
-    if version==4:
+    if version in (4,5):
         report["atlas_compile_ms"]=round(compile_ms,2)
         report["atlas"]=atlas_details
         report["matrix_coordinates"]="nominal_masks_to_current" if atlas_details is not None else "reference_to_current"
@@ -155,7 +155,7 @@ def main(argv=None):
     parser.add_argument("--check",required=True,help="Nome do mesmo CHECK da foto atual, ou OFF")
     parser.add_argument("--output",type=Path,help="PNG novo: máscaras originais laranja, propostas verdes")
     parser.add_argument("--report",type=Path,help="JSON completo novo; terminal exibe resumo compacto")
-    parser.add_argument("--version",type=int,choices=(3,4),default=4,help="Comparar V3 e V4 offline")
+    parser.add_argument("--version",type=int,choices=(3,4,5),default=5,help="Comparar V3, V4 e V5 offline")
     args=parser.parse_args(argv)
     try:
         if args.report is not None and (args.report.suffix.lower()!=".json" or args.report.exists()):

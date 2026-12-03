@@ -1,4 +1,4 @@
-"""V4: offline segment geometry atlas; never changes recipe masks or verdicts."""
+"""Offline V4/V5 segment geometry atlas; never changes recipe masks or verdicts."""
 from dataclasses import dataclass
 import math
 
@@ -7,18 +7,11 @@ import numpy as np
 
 from .alignment_consensus import apply, fit, limits, residuals, select_model
 from .mask_alignment import Alignment, _rect, _value, mask_polygons
+from .segment_extraction import Segment, extract_landmarks
 
 IDENTITY=np.array([[1.,0.,0.],[0.,1.,0.]])
 RADIUS=18.
 MATCH_RADIUS=3.0
-
-
-@dataclass(frozen=True)
-class Segment:
-    center: tuple
-    length: float
-    width: float
-    angle: float
 
 
 @dataclass(frozen=True)
@@ -28,6 +21,7 @@ class Atlas:
     centers: tuple
     descriptors: tuple
     reference_reports: tuple
+    extractor_version: int = 4
 
     @property
     def learned(self):
@@ -183,7 +177,16 @@ def associate(centers,descriptors,observations,shape,all_centers,*,learned):
     return matrix,accepted,"accepted",info
 
 
-def compile_atlas(masks,references):
+def _extract(image,version):
+    if version==5:
+        return extract_landmarks(_value(image))
+    if version==4:
+        observations=components(image)
+        return observations,{"landmarks":len(observations)}
+    raise ValueError("Versão de extração desconhecida.")
+
+
+def compile_atlas(masks,references,*,version=4):
     """Build in memory from labelled CHECK photos; no writes to recipe.
 
     Each reference must first fit the *original mask coordinate system*.
@@ -200,11 +203,11 @@ def compile_atlas(masks,references):
             reports.append({"check":name,"accepted":False,"reason":"geometry_mismatch"})
             continue
         selected=[i for i,mid in enumerate(ids) if states.get(mid)=="on"]
-        obs=components(image)
+        obs,extraction=_extract(image,version)
         matrix,pairs,reason,info=associate(centers[selected],[hints[i] for i in selected],obs,
                                            shape,centers,learned=False)
         reports.append({"check":name,"accepted":matrix is not None,"reason":reason,
-                        "detected":len(obs),"matched":len(pairs),**info})
+                        "detected":len(obs),"matched":len(pairs),"extraction":extraction,**info})
         if matrix is None:
             continue
         scale=float(np.linalg.norm(matrix[:,0]))
@@ -227,7 +230,7 @@ def compile_atlas(masks,references):
             descriptors.append(None)
         else:
             descriptors.append(Segment((0.,0.),length,width,angle))
-    return Atlas(shape,ids,tuple(map(tuple,centers)),tuple(descriptors),tuple(reports))
+    return Atlas(shape,ids,tuple(map(tuple,centers)),tuple(descriptors),tuple(reports),version)
 
 
 def align_atlas(atlas,current,masks):
@@ -241,11 +244,13 @@ def align_atlas(atlas,current,masks):
     accepted_refs=sum(r["accepted"] for r in atlas.reference_reports)
     details={"references":list(atlas.reference_reports),"learned_landmarks":atlas.learned,
              "unlearned_ids":[mid for mid,d in zip(atlas.ids,atlas.descriptors) if d is None]}
+    obs,extraction=_extract(current,atlas.extractor_version)
+    details["extractor_version"]=atlas.extractor_version
+    details["extraction"]=extraction
+    details["detected_components"]=len(obs)
     if accepted_refs<2 or atlas.learned<max(5,math.ceil(.60*len(atlas.ids))):
         return Alignment(None,"insufficient_atlas",method="geometry_atlas"),details
     indices=[i for i,d in enumerate(atlas.descriptors) if d is not None]
-    obs=components(current)
-    details["detected_components"]=len(obs)
     matrix,pairs,reason,info=associate(centers[indices],[atlas.descriptors[i] for i in indices],
                                        obs,shape,centers,learned=True)
     details.update(info)
