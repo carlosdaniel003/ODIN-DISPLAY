@@ -3,9 +3,9 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QMessageBox
 from odin_display.inspection_panel import InspectionPanel
-from odin_display.fixture_cycle import READY, EMPTY, LOCKED, ACTIVE, PRESENT
+from odin_display.fixture_cycle import READY, EMPTY, LOCKED, ACTIVE, PRESENT, WAIT_EMPTY, UNKNOWN
 from test_checks import plan, LIGHT, DARK
 from odin_display.checks import new_plan
 
@@ -36,7 +36,7 @@ class FixtureActivationTests(unittest.TestCase):
         self.assertTrue(p.fixture_enabled)
         self.assertTrue(p.fixture_toggle.isChecked())
         self.assertIn("CICLO AUTOMÁTICO ATIVO",p.fixture_status.text())
-        self.assertFalse(p.fixture_toggle.isEnabled())
+        self.assertTrue(p.fixture_toggle.isEnabled())
 
     def test_invalid_configuration_explains_reason(self):
         p=self.panel
@@ -61,22 +61,95 @@ class FixtureActivationTests(unittest.TestCase):
         self.assertFalse(p.fixture_enabled)
         self.assertIn("recorte mudou",p.fixture_status.text())
 
-    def test_active_lock_and_disable_after_removal(self):
+    def test_disable_while_locked_and_presence_uncertain(self):
         p=self.panel
-        p.configure_fixture(object(),self.key,lambda:None,True)
+        model=object()
+        p.configure_fixture(model,self.key,lambda:None,True)
         p.fixture.state=LOCKED
-        p._buttons()
-        self.assertFalse(p.fixture_toggle.isEnabled())
-        p.fixture_toggle.setChecked(False)
-        self.assertTrue(p.fixture_toggle.isChecked())
-        p.fixture.state=READY
-        p.fixture.raw_presence=p.fixture.presence=EMPTY
+        p.fixture.raw_presence=p.fixture.presence=UNKNOWN
         p._buttons()
         self.assertTrue(p.fixture_toggle.isEnabled())
         p.fixture_toggle.click()
         self.assertFalse(p.fixture_enabled)
         self.assertFalse(p.timer.isActive())
         self.assertTrue(p.start_button.isEnabled())
+        self.assertIs(p.fixture_model,model)
+        self.assertIn("MODO MANUAL",p.fixture_status.text())
+
+    def test_disable_while_waiting_for_empty_then_reenable(self):
+        p=self.panel
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        self.assertEqual(p.fixture.state,WAIT_EMPTY)
+        p.fixture_toggle.click()
+        self.assertFalse(p.fixture_enabled)
+        p.fixture_toggle.click()
+        self.assertTrue(p.fixture_enabled)
+        self.assertEqual(p.fixture.state,WAIT_EMPTY)
+        for i in range(5):
+            self.assertIsNone(p.fixture.observe(i,i*.11,PRESENT))
+        self.assertFalse(p.fixture.can_sample())
+        self.assertIsNone(p.sequence)
+
+    def test_disable_without_camera(self):
+        p=self.panel
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        p.set_available(False)
+        self.assertTrue(p.fixture_toggle.isEnabled())
+        p.fixture_toggle.click()
+        self.assertFalse(p.fixture_enabled)
+        self.assertFalse(p.timer.isActive())
+        self.assertFalse(p.start_button.isEnabled())
+        p.set_available(True)
+        self.assertTrue(p.start_button.isEnabled())
+
+    def start_automatic(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        p.fixture.state=ACTIVE
+        p.fixture.presence=p.fixture.raw_presence=PRESENT
+        p.start(automatic=True)
+        return p
+
+    def test_disable_running_confirms_cancel_and_stops_timer(self):
+        p=self.start_automatic()
+        self.assertTrue(p.fixture_toggle.isEnabled())
+        with patch("odin_display.inspection_panel.QMessageBox.question",return_value=QMessageBox.StandardButton.Yes) as ask:
+            p.fixture_toggle.click()
+            ask.assert_called_once()
+        self.assertEqual(p.sequence.status,"CANCELADO")
+        self.assertFalse(p.fixture_enabled)
+        self.assertFalse(p.running)
+        self.assertFalse(p.timer.isActive())
+        self.assertTrue(p.start_button.isEnabled())
+        p.start_button.click()
+        self.assertEqual(p.sequence.start_mode,"manual_off")
+        self.assertEqual(p.sequence.status,"ARMAR_OFF")
+
+    def test_decline_disable_keeps_mode_but_resets_stability(self):
+        p=self.start_automatic()
+        p.sequence.feed(1,0,{"A":LIGHT,"B":DARK})
+        with patch("odin_display.inspection_panel.QMessageBox.question",return_value=QMessageBox.StandardButton.No):
+            p.fixture_toggle.click()
+        self.assertTrue(p.fixture_enabled)
+        self.assertTrue(p.fixture_toggle.isChecked())
+        self.assertTrue(p.running)
+        self.assertTrue(p.timer.isActive())
+        self.assertEqual(p.sequence.count,0)
+        self.assertFalse(p.start_button.isEnabled())
+
+    def test_terminal_result_retained_on_manual_exit(self):
+        p=self.start_automatic()
+        for i in range(4):
+            p.sequence.feed(i,i*.11,{"A":LIGHT,"B":DARK})
+        for i in range(4):
+            p.sequence.feed(i+10,.5+i*.11,{"A":DARK,"B":LIGHT})
+        p.finish()
+        self.assertEqual(p.sequence.status,"OK")
+        p.fixture_toggle.click()
+        self.assertEqual(p.sequence.status,"OK")
+        self.assertTrue(p.start_button.isEnabled())
+        self.assertFalse(p.timer.isActive())
 
     def test_unavailable_camera_does_not_auto_activate(self):
         p=self.panel

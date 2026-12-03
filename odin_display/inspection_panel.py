@@ -120,10 +120,6 @@ class InspectionPanel(QGroupBox):
             return "Não há fonte de imagens do recorte."
         return ""
 
-    def _can_disable_fixture(self):
-        return (not self.running and self.available and self.fixture.state == READY
-                and self.fixture.raw_presence == EMPTY and self.fixture.presence == EMPTY)
-
     def _set_toggle(self,checked):
         previous = self.fixture_toggle.blockSignals(True)
         self.fixture_toggle.setChecked(checked)
@@ -145,13 +141,36 @@ class InspectionPanel(QGroupBox):
             self.fixture_required = False
             self.timer.start()
         else:
-            if self.fixture_enabled and not self._can_disable_fixture():
-                self._set_toggle(True)
-                self._fixture_status()
-                self._buttons()
-                return
+            # Leaving automatic mode is an explicit operator action, not
+            # an observed removal. Never resume automatic sampling afterward.
+            if self.fixture_enabled and self.running:
+                self.timer.stop()
+                answer=QMessageBox.question(
+                    self,"Desativar ciclo automático",
+                    "Cancelar a inspeção atual e voltar ao modo manual? Nenhum resultado parcial será aproveitado.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No)
+                if answer != QMessageBox.StandardButton.Yes:
+                    self._set_toggle(True)
+                    if self.running:
+                        self.sequence.missing()
+                        self._clear_visual_frame()
+                        self.render()
+                    # The existing frame-gap protection still applies when
+                    # the timer resumes; no evidence spans this modal pause.
+                    if self.available and self.fixture_enabled:
+                        self.timer.start()
+                    self._fixture_status()
+                    self._buttons()
+                    return
             self.fixture_enabled = False
+            self.fixture_required = False
             self.timer.stop()
+            if self.running:
+                self._trace_reading(time.monotonic(),event="manual_mode_cancel")
+                self.cancel()
+            self.read_pause = ""
+            self._publish_visual()
         self.fixture_mode_changed.emit(self.fixture_enabled)
         self._fixture_status()
         self._buttons()
@@ -159,7 +178,7 @@ class InspectionPanel(QGroupBox):
     def _fixture_status(self):
         if not self.fixture_enabled:
             error = self._activation_error()
-            message = ("CICLO AUTOMÁTICO BLOQUEADO — " + error) if error else "SUPORTE CONFIGURADO — marque Ciclo automático para iniciar."
+            message = ("MODO MANUAL | Ciclo automático indisponível — " + error) if error else "MODO MANUAL | SUPORTE CONFIGURADO — marque Ciclo automático para iniciar."
             self.fixture_status.setText(message)
             self.fixture_status.setStyleSheet("font-weight:700;color:#fb923c;" if error else "font-weight:700;color:#22c55e;")
             return
@@ -235,10 +254,13 @@ class InspectionPanel(QGroupBox):
     def _buttons(self):
         self.start_button.setEnabled(self.available and not self.busy and not self.fixture_required)
         self.start_button.setText("Aguardando nova placa" if self.fixture_enabled and self.fixture.state == READY else "Sequência bloqueada" if self.fixture_required or (self.fixture_enabled and self.fixture.state in (WAIT_EMPTY,LOCKED)) else "Iniciar sequência")
-        # An unchecked control can explain missing prerequisites when clicked.
-        # A checked control cannot release an occupied or uncertain fixture.
-        self.fixture_toggle.setEnabled(self._can_disable_fixture() if self.fixture_enabled else not self.running)
-        self.fixture_toggle.setToolTip(("Modo ativo. Para desativar, retire a placa e aguarde SUPORTE VAZIO." if not self._can_disable_fixture() else "Desativar ciclo automático.") if self.fixture_enabled else (self._activation_error() or "Ativar ciclo automático."))
+        # The removal interlock governs automatic starts, not the operator's
+        # ability to exit automatic mode. Manual inspections cannot switch in.
+        self.fixture_toggle.setEnabled(self.fixture_enabled or not self.running)
+        self.fixture_toggle.setToolTip(
+            ("Desativar ciclo automático e cancelar a inspeção mediante confirmação."
+             if self.running else "Desativar ciclo automático e voltar ao modo manual.")
+            if self.fixture_enabled else (self._activation_error() or "Ativar ciclo automático; exige suporte vazio novamente."))
         self.auto_ng.setEnabled(not self.running)
         self.confirm_button.setEnabled(
             self.running and self.sequence.status == "AGUARDANDO"

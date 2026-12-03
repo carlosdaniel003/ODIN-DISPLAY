@@ -540,6 +540,7 @@ class MainWindow(QMainWindow):
 
     def _fixture_mode_changed(self,enabled):
         self._settings.setValue("fixture/enabled",bool(enabled))
+        self._settings.sync()
         self._inspection_lock(self.inspection.busy)
 
     def _fixture_store(self,key):
