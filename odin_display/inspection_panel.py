@@ -8,6 +8,7 @@ from .checks import ON, OFF, UNKNOWN, Sequence, validate
 from .segment_reader import read_observations, prepare_hybrid
 from .check_debug import build_debug, show_debug
 from .checks import new_plan
+from .check_progress_widget import CheckProgressWidget
 
 
 class InspectionPanel(QGroupBox):
@@ -41,6 +42,8 @@ class InspectionPanel(QGroupBox):
         self.progress = QLabel("Configure máscaras e CHECKS antes de iniciar.")
         self.progress.setWordWrap(True)
         layout.addWidget(self.progress)
+        self.check_progress = CheckProgressWidget()
+        layout.addWidget(self.check_progress)
         self.detail = QLabel("")
         self.detail.setWordWrap(True)
         layout.addWidget(self.detail)
@@ -61,6 +64,7 @@ class InspectionPanel(QGroupBox):
         self.verdict.setText("SEM INSPEÇÃO")
         self.verdict.setStyleSheet("")
         self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
+        self.check_progress.render(None)
         self.detail.clear()
         self._buttons()
 
@@ -175,6 +179,7 @@ class InspectionPanel(QGroupBox):
 
     def render(self):
         s = self.sequence
+        self.check_progress.render(s)
         if s is None:
             self._buttons()
             return
@@ -185,14 +190,30 @@ class InspectionPanel(QGroupBox):
             color = "#fbbf24"
             self.verdict.setText("CANCELADO" if s.status == "CANCELADO" else "EM INSPEÇÃO")
         self.verdict.setStyleSheet(f"font-size:24px;font-weight:700;color:{color}")
-        self.progress.setText("  |  ".join(f"{c['name']}: {r}" for c,r in zip(s.plan["checks"],s.results)))
+        approved = s.results.count("OK")
+        total = len(s.results)
+        summary = f"{approved}/{total} CHECKS aprovados"
+        if s.status == "AGUARDANDO":
+            summary += f" | Etapa {s.index+1}/{total} — {s.current['name']}"
+        elif s.status == "ARMAR_OFF":
+            summary += " | Preparação: aguardando placa OFF"
+        elif s.status == "NG":
+            summary += f" | Reprovado na etapa {s.index+1}/{total}"
+        elif s.status == "CANCELADO":
+            summary += " | Sequência cancelada"
+        else:
+            summary += " | Sequência concluída"
+        self.progress.setText(summary)
         if s.status == "ARMAR_OFF":
             detail = "Aguardando todos os segmentos APAGADOS. Posicione a placa desligada e depois ligue."
         elif s.status == "AGUARDANDO":
             expected = s.current["states"]
             correct = sum(s.observed.get(mid) == value for mid,value in expected.items())
             unknown = sum(s.observed.get(mid,UNKNOWN) == UNKNOWN for mid in expected)
-            detail = f"Aguardando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
+            if s.count == 0:
+                detail = f"Analisando {s.current['name']} | Aguardando novas leituras"
+            else:
+                detail = f"Analisando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
             detail += " | Fase confirmada; avaliando estabilidade." if s.confirmed else " | Se houver defeito, confirme a fase atual."
         elif s.status == "NG":
             words = {ON:"ACESO",OFF:"APAGADO"}
