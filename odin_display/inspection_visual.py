@@ -67,7 +67,7 @@ def build_view(sequence, sampled_phase=None):
     uncertain = sum(m.observed == UNKNOWN for m in masks)
     missing_on = sum(m.observed == OFF and m.expected == ON for m in masks)
     extra_on = sum(m.observed == ON and m.expected == OFF for m in masks)
-    caption = (f"Display digital — última leitura: {name} | {correct}/{len(masks)} conformes | "
+    caption = (f"Display digital | Leitura: {name} | {correct}/{len(masks)} conformes | "
                f"{uncertain} incertos | {missing_on} faltam acender | {extra_on} faltam apagar")
     if s.terminal:
         caption = "ÚLTIMO FRAME JULGADO (congelado) | "+caption

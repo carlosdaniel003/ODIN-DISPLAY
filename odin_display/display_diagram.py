@@ -66,16 +66,18 @@ class DisplayDiagram(QWidget):
 
     def set_readings(self,readings,size=None):
         readings = tuple(readings)
+        changed = False
         if readings:
             # The authoritative inspected recipe can differ from an idle draft.
-            self._segments = tuple((m.id,m.roi) for m in readings)
+            segments = tuple((m.id,m.roi) for m in readings)
+            changed = segments != self._segments
+            self._segments = segments
             if size is not None and size.width()>0 and size.height()>0:
+                changed = changed or size != self._source_size
                 self._source_size = QSize(size)
         mapped = {m.id:m for m in readings}
-        if mapped != self._readings:
+        if changed or mapped != self._readings:
             self._readings = mapped
-            self.update()
-        elif readings:
             self.update()
 
     def color_for(self,mid):
@@ -90,7 +92,7 @@ class DisplayDiagram(QWidget):
         self._fitted = fit_rect(self._source_size,bounds)
         if not self._segments or self._fitted.isEmpty():
             p.setPen(QColor("#94a3b8"))
-            p.drawText(bounds,Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,self._message)
+            p.drawText(bounds,Qt.AlignmentFlag.AlignCenter.value | Qt.TextFlag.TextWordWrap.value,self._message)
             return
         # Preserve the full crop aspect and relative placement, rather than
         # assigning masks to a guessed fixed seven-segment digit.
@@ -115,8 +117,8 @@ class DisplayDiagram(QWidget):
         if not self._readings:
             p.setPen(QColor("#94a3b8"))
             p.drawText(QRectF(self.rect()).adjusted(8,0,-8,-3),
-                       Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter |
-                       Qt.TextFlag.TextWordWrap,self._message)
+                       Qt.AlignmentFlag.AlignBottom.value | Qt.AlignmentFlag.AlignHCenter.value |
+                       Qt.TextFlag.TextWordWrap.value,self._message)
 
     def event(self,event):
         if event.type() == QEvent.Type.ToolTip:
