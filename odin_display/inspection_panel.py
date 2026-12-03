@@ -266,6 +266,10 @@ class InspectionPanel(QGroupBox):
                 detail += " | " + REASONS.get(diagnostic["reason"],"Aguardando fase.")
                 if diagnostic.get("blinking"):
                     detail += f" | Pulsos NG confirmados: {diagnostic['pulses']}/2"
+                    if diagnostic.get("failed_ids"):
+                        detail += " | Suspeita: "+", ".join(diagnostic["failed_ids"])
+                    if diagnostic.get("unknown_ids"):
+                        detail += " | Incertos: "+", ".join(diagnostic["unknown_ids"])
                 if diagnostic["reason"] == "candidate":
                     detail += f" {diagnostic['stable_ms']}/{diagnostic['required_ms']} ms"
             else:

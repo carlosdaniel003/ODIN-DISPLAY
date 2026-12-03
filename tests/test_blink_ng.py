@@ -90,3 +90,61 @@ class BlinkNGTests(unittest.TestCase):
         feed(s,"00111?00",3,1)
         feed(s,"00111000",3.11,5)
         self.assertEqual(s.status,"NG")
+
+
+    def test_uncertain_other_masks_do_not_erase_known_defect(self):
+        # Six illuminated expected segments, four reliable and one uncertain
+        # unrelated to the missing segment. Unknown changes across frames.
+        p=plan()
+        p["checks"][1]["states"]["6"]=ON
+        p["checks"][1]["states"]["7"]=ON
+        p["checks"][1].pop("blinking")
+        s=Sequence(p,auto_ng=True)
+        feed(s,"00000000",0)
+        feed(s,"11000000",.5)
+        for start in (1,3):
+            for i in range(9):
+                feed(s,"0011101?" if i%2 else "00111011",start+i*.11,1)
+            if start==1:
+                self.assertEqual(s.auto_diagnostic["pulses"],1)
+                feed(s,"0000000?",2,9)
+        self.assertEqual(s.status,"NG")
+        self.assertEqual(s.failed,[("5",ON,OFF)])
+
+    def test_near_dark_ng_only_and_no_ok_relaxation(self):
+        from test_checks import LIGHT,DARK
+        p=plan()
+        p["checks"][1].pop("blinking")
+        s=Sequence(p,auto_ng=True)
+        feed(s,"00000000",0)
+        feed(s,"11000000",.5)
+        lo,hi=s.limits["5"]
+        sample=[15,lo+2]
+        for start in (1,3):
+            for i in range(9):
+                now=start+i*.11
+                readings={str(j):LIGHT if v=="1" else DARK for j,v in enumerate("00111000")}
+                readings["5"]=sample
+                s.feed(round(now*10000),now,readings)
+            if start==1:
+                feed(s,"00000000",2,9)
+        self.assertEqual(s.status,"NG")
+        self.assertEqual(s.failed,[("5",ON,OFF)])
+        self.assertEqual(s.observed["5"],"unknown")
+        self.assertIn("5",s.auto_diagnostic["near_dark_ids"])
+        self.assertEqual(build_view(s,1).masks[5].observed,OFF)
+        self.assertTrue(s.blink_trace)
+
+    def test_mid_brightness_does_not_invent_ng(self):
+        s=armed()
+        feed(s,"00111?00",1,9)
+        feed(s,"00000000",2,9)
+        feed(s,"00111?00",3,9)
+        self.assertEqual(s.status,"AGUARDANDO")
+
+    def test_other_known_on_during_dark_interval_resets(self):
+        s=armed()
+        feed(s,"00111000",1,9)
+        feed(s,"11000000",2,9)
+        feed(s,"00111000",3,9)
+        self.assertEqual(s.status,"AGUARDANDO")

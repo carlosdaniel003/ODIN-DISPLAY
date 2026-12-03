@@ -65,9 +65,9 @@ def build_view(sequence, sampled_phase=None):
     dark_interval = sampled_phase >= 0 and is_blinking(checks[sampled_phase]) and s.blink_dark
     expected = ({mid:OFF for mid in s.ids} if sampled_phase == -1 or dark_interval
                 else checks[sampled_phase]["states"])
-    failed = {mid for mid,_,_ in s.failed} if s.status == "NG" else set()
+    failed = {mid:actual for mid,_,actual in s.failed} if s.status == "NG" else {}
     masks = tuple(MaskReading(m["id"],tuple(m["roi"]),
-                s.observed.get(m["id"],UNKNOWN),expected[m["id"]],m["id"] in failed) for m in s.plan["masks"])
+                failed.get(m["id"],s.observed.get(m["id"],UNKNOWN)),expected[m["id"]],m["id"] in failed) for m in s.plan["masks"])
     name = "PLACA OFF" if sampled_phase == -1 else "CHECK "+checks[sampled_phase]["name"]
     correct = sum(m.observed == m.expected for m in masks)
     uncertain = sum(m.observed == UNKNOWN for m in masks)
@@ -76,7 +76,7 @@ def build_view(sequence, sampled_phase=None):
     caption = (f"Display digital | Leitura: {name} | {correct}/{len(masks)} conformes | "
                f"{uncertain} incertos | {missing_on} faltam acender | {extra_on} faltam apagar")
     if dark_interval:
-        caption += " | INTERVALO APAGADO NORMAL"
+        caption += " | INTERVALO APAGADO NORMAL (testemunhas OFF)"
     if s.auto_diagnostic.get("blinking"):
         caption += f" | Pulsos NG: {s.auto_diagnostic['pulses']}/2"
     if failed:

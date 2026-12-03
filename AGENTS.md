@@ -23,3 +23,5 @@ Diagnóstico visual: validação estruturada compartilhada entre editor e iníci
 Visualização principal: câmera limpa e desenho vetorial independente, ligado às máscaras por ID e geometria. Usar a fase pré-feed da última leitura no desenho, sem pintar observações sobre frames diferentes. Faixa de aprovação deriva exclusivamente dos resultados da Sequence. Sem leitura, segmentos neutros. Sem novo timer ou classificador.
 
 CHECK intermitente: não reprovar pelo apagamento normal, confirmar mesmo candidato em duas janelas acesas separadas por OFF comprovado; preservar todas as proteções de identidade visual. Não acumular evidência após perda de frames ou alteração do candidato.
+
+NG intermitente: incerteza alheia ao defeito pode ser tolerada exclusivamente para NG sob testemunhas positivas suficientes e dois pulsos; nunca para OK. Registrar amostras estritas, evidência de tolerância e histórico limitado; não alterar calibrações.

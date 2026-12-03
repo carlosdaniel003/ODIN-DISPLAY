@@ -11,7 +11,7 @@ REASONS = {
     "other_pattern":"Padrão de outro CHECK; aguardando fase atual.",
     "multiple":"Divergências múltiplas; confirme a fase se necessário.",
     "uncalibrated_defect":"Divergência híbrida; confirme a fase.",
-    "weak_transition":"Transição sem evidência suficiente da nova fase.",
+    "weak_transition":"Sem evidência suficiente dos segmentos acesos da fase atual.",
     "ambiguous":"Padrão próximo de outro CHECK; confirme a fase se necessário.",
     "candidate":"Possível NG de um segmento; verificando persistência.",
 }

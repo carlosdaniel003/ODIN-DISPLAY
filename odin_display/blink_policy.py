@@ -1,8 +1,4 @@
-"""Bounded evidence across the illuminated windows of a blinking CHECK.
-
-No camera/timer access, no decision authority. Unknown transition samples
-never count as lit or dark evidence. Missing frames reset the tracker.
-"""
+"""Bounded evidence across illuminated windows of a blinking CHECK."""
 MIN_DARK = .35
 MAX_DARK = 1.8
 EDGE_GRACE = .30
@@ -11,7 +7,6 @@ MIN_PULSE = .30
 
 
 def is_blinking(check):
-    # Backwards-compatible default for this board; explicit recipe setting wins.
     return check.get("blinking",str(check.get("name","")).strip().casefold() in ("blue","bluetooth")) is True
 
 
@@ -19,18 +14,26 @@ class BlinkEvidence:
     def __init__(self):
         self.reset()
 
+    def _clear_run(self):
+        self.run_key = self.run_start = None
+        self.run_count = 0
+        self.run_witnesses = set()
+
     def reset(self):
         self.first = None
         self.first_start = None
+        self.first_witnesses = set()
         self.last_lit = None
         self.dark_start = self.last_dark = None
         self.dark_count = 0
         self.second = False
         self.last_known = None
+        self._clear_run()
 
-    def observe(self, pattern, now, kind, stable):
-        """Return True only on a second stable, matching defective lit pulse."""
+    def observe(self, key, now, kind, required, witnesses=()):
+        """Only stable evidence of the same specific defect on two lit pulses."""
         if kind == "unknown":
+            self._clear_run()
             if self.last_known is None or now-self.last_known > EDGE_GRACE:
                 self.reset()
             return False
@@ -41,6 +44,7 @@ class BlinkEvidence:
             self.reset()
         self.last_known = now
         if kind == "off":
+            self._clear_run()
             if self.first is None:
                 return False
             if self.second:
@@ -59,8 +63,9 @@ class BlinkEvidence:
             if now-self.dark_start > MAX_DARK:
                 self.reset()
             return False
-        # A changed defect or an intervening known pattern cannot reuse evidence.
-        if self.first is not None and pattern != self.first:
+
+        witnesses = set(witnesses)
+        if self.first is not None and (key != self.first or len(witnesses & self.first_witnesses)<2):
             self.reset()
         if self.first is not None and self.dark_start is not None and not self.second:
             if (self.dark_count >= 3 and self.last_dark-self.dark_start+1e-9 >= MIN_DARK
@@ -70,13 +75,22 @@ class BlinkEvidence:
             else:
                 self.reset()
         self.last_known = self.last_lit = now
+        common = self.run_witnesses & witnesses
+        if self.run_key != key or len(common)<2:
+            self.run_key,self.run_start,self.run_count = key,now,1
+            self.run_witnesses = witnesses
+        else:
+            self.run_count += 1
+            self.run_witnesses = common
+        stable = (len(self.run_witnesses)>=2 and self.run_count>=3
+                  and now-self.run_start+1e-9>=required)
         if self.first is None:
             if stable:
-                self.first = pattern
-                self.first_start = now
+                self.first,self.first_start = key,self.run_start
+                self.first_witnesses = set(self.run_witnesses)
             return False
         if self.second:
-            return bool(stable)
+            return stable and len(self.run_witnesses & self.first_witnesses)>=2
         if now-self.first_start > MAX_LIT:
             self.reset()
         return False
@@ -84,3 +98,10 @@ class BlinkEvidence:
     @property
     def pulses(self):
         return int(self.first is not None)
+
+    @property
+    def witnesses(self):
+        return frozenset(self.first_witnesses)
+
+    def run_ms(self,now):
+        return round((now-self.run_start)*1000) if self.run_start is not None else 0

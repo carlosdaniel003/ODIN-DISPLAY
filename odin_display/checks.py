@@ -1,6 +1,7 @@
 """Pure CHECK configuration, conservative per-segment calibration and sequence."""
 import math
 from copy import deepcopy
+from collections import deque
 from dataclasses import dataclass
 from .blink_policy import BlinkEvidence, is_blinking, MIN_PULSE
 
@@ -181,6 +182,8 @@ class Sequence:
         self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
         self.ng_source = None
         self.blink = BlinkEvidence()
+        self.blink_trace = deque(maxlen=120)
+        self._trace_origin = None
         self.blink_dark = False
         self._targets = tuple(tuple(c["states"][mid] for mid in self.ids) for c in self.plan["checks"])
         self._calibrated = frozenset(mid for mid,limits in self.limits.items() if limits is not None)
@@ -213,6 +216,8 @@ class Sequence:
 
     def missing(self):
         if not self.terminal:
+            if self.blink_trace and self.blink_trace[-1].get('event') != 'missing':
+                self.blink_trace.append({'event':'missing','check_index':self.index})
             self.reset_stability()
             self.confirmed = False
             self.confirmed_pattern = None
@@ -278,25 +283,38 @@ class Sequence:
         else:
             self.count += 1
         duration = .30 if self.status == "ARMAR_OFF" else self.current["stable_ms"]/1000
-        # Track every distinct sample, including the legitimate dark interval.
-        blink_reject = False
+        # The OK path still requires the exact complete pattern. NG-only
+        # evidence has its own stability clock, keyed by the proven defect.
         if blinking and self.auto_ng and not self.confirmed:
-            from .auto_ng import assess_candidate
-            diagnostic = assess_candidate(self.ids,self._targets,self.index,pattern,self._calibrated)
+            from .blink_ng import assess_blink, witness_dark
+            diagnostic = assess_blink(self.ids,self._targets,self.index,self.observed,
+                                      self._calibrated,readings,self.limits)
+            if not self.blink_dark and witness_dark(self.observed,self.blink.witnesses):
+                self.blink_dark = True
             kind = "off" if self.blink_dark else diagnostic["reason"]
-            # Only a verified full OFF may bridge two lit windows.
             if kind == "off" and not self.blink_dark:
                 kind = "unknown"
-            if pattern == self._targets[self.index]:
-                kind = "correct"
-            elapsed = now-self.since
             required = max(duration,MIN_PULSE)
-            blink_reject = self.blink.observe(pattern,now,kind,
-                self.count >= 3 and elapsed+1e-9 >= required)
+            failure = diagnostic.get("failure")
+            blink_reject = self.blink.observe(failure,now,kind,required,
+                                               diagnostic.get("new_on_witnesses",()))
             self.auto_diagnostic = {**diagnostic,"reason":kind if kind != "correct" else "waiting",
                                     "blinking":True,"pulses":2 if blink_reject else self.blink.pulses,
-                                    "stable_ms":round(elapsed*1000),"required_ms":round(required*1000),
-                                    "frames":self.count}
+                                    "stable_ms":self.blink.run_ms(now),"required_ms":round(required*1000),
+                                    "frames":self.blink.run_count,
+                                    "dark_witnesses":sorted(self.blink.witnesses)}
+            if self._trace_origin is None:
+                self._trace_origin = now
+            self.blink_trace.append({"elapsed_ms":round((now-self._trace_origin)*1000),
+                "check_index":self.index,"observed":dict(self.observed),
+                "samples":{mid:readings.get(mid) for mid in self.ids
+                           if self.observed[mid] != self.current["states"][mid]},
+                "diagnostic":dict(self.auto_diagnostic)})
+            if blink_reject and failure:
+                # Preserve strict readings in debug. The failed tuple contains
+                # the separately corroborated NG-only observation.
+                self._reject([failure],"auto_blink")
+                return
         if self.count < 3 or now - self.since + 1e-9 < duration:
             return
         if self.status == "ARMAR_OFF":
@@ -323,8 +341,6 @@ class Sequence:
                 self._reject(failures,"manual")
             return
         if blinking:
-            if blink_reject and failures:
-                self._reject(failures,"auto_blink")
             return
         if self.auto_ng:
             from .auto_ng import assess_candidate, MIN_STABLE_SECONDS, MIN_FRAMES

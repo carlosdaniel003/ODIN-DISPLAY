@@ -44,7 +44,8 @@ def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
                                "results": sequence.results, "observed": sequence.observed,
                                "failed": sequence.failed, "evidence": sequence.evidence,
                                "ng_source": sequence.ng_source, "auto_ng": sequence.auto_ng,
-                               "auto_diagnostic": sequence.auto_diagnostic}
+                               "auto_diagnostic": sequence.auto_diagnostic,
+                               "blink_trace": list(sequence.blink_trace)}
     return json.dumps(details, ensure_ascii=False, indent=2)
 
 
