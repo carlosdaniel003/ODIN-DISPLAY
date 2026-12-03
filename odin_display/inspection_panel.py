@@ -1,5 +1,6 @@
 """Supervised sequential inspection; one bounded sampling timer while active."""
 import time
+import json
 
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QCheckBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
@@ -12,11 +13,14 @@ from .check_progress_widget import CheckProgressWidget
 from .inspection_visual import build_view
 from .auto_ng import REASONS
 from .blink_policy import is_blinking
+from .fixture_cycle import FixtureCycle, WAIT_EMPTY, READY, ACTIVE, LOCKED, PRESENT, EMPTY, ON as POWER_ON, OFF as POWER_OFF
+from .fixture_reader import read_fixture
 
 
 class InspectionPanel(QGroupBox):
     running_changed = pyqtSignal(bool)
     visual_changed = pyqtSignal(object, object)
+    fixture_mode_changed = pyqtSignal(bool)
 
     def __init__(self, load_plan, snapshot, geometry_key, parent=None, debug_context=None):
         super().__init__("INSPEÇÃO DISPLAY", parent)
@@ -28,12 +32,21 @@ class InspectionPanel(QGroupBox):
         self.sequence = None
         self.key = None
         self.available = False
+        self.fixture_enabled = False
+        self.fixture_model = None
+        self.fixture_key = None
+        self.fixture_snapshot = None
+        self.fixture = FixtureCycle()
+        self.fixture_distances = {}
+        self.fixture_error = ""
         self._visual_frame = None
         self._visual_phase = None
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         self.start_button = QPushButton("Iniciar sequência")
         self.start_button.clicked.connect(self.start)
+        self.fixture_toggle = QCheckBox("Ciclo automático")
+        self.fixture_toggle.toggled.connect(self._toggle_fixture)
         self.auto_ng = QCheckBox("NG automático (experimental)")
         self.auto_ng.setChecked(True)
         self.auto_ng.setToolTip("Defeito único, padrão distinto e estável por pelo menos 1,2 s. Ambiguidade exige confirmação.")
@@ -47,10 +60,13 @@ class InspectionPanel(QGroupBox):
         self.verdict = QLabel("SEM INSPEÇÃO")
         self.debug_button = QPushButton("Copiar debug")
         self.debug_button.clicked.connect(self._debug)
-        for b in (self.start_button,self.auto_ng,self.confirm_button,self.stop_button,self.debug_button,self.live_button,self.verdict):
+        for b in (self.start_button,self.fixture_toggle,self.auto_ng,self.confirm_button,self.stop_button,self.debug_button,self.live_button,self.verdict):
             bar.addWidget(b)
         bar.addStretch()
         layout.addLayout(bar)
+        self.fixture_status = QLabel("Ciclo manual — configure o suporte para automatizar.")
+        self.fixture_status.setWordWrap(True)
+        layout.addWidget(self.fixture_status)
         self.progress = QLabel("Configure máscaras e CHECKS antes de iniciar.")
         self.progress.setWordWrap(True)
         layout.addWidget(self.progress)
@@ -67,6 +83,65 @@ class InspectionPanel(QGroupBox):
     @property
     def running(self):
         return self.sequence is not None and not self.sequence.terminal
+
+    @property
+    def busy(self):
+        return self.running or self.fixture_enabled
+
+    def configure_fixture(self,model,key,snapshot,enable=True):
+        if self.busy:
+            return
+        self.fixture_model,self.fixture_key,self.fixture_snapshot = model,key,snapshot
+        self.fixture_toggle.setChecked(bool(enable and model is not None))
+        self._buttons()
+
+    def _toggle_fixture(self,enabled):
+        if enabled:
+            if self.running or self.fixture_model is None or self.fixture_key != self.geometry_key():
+                self.fixture_toggle.blockSignals(True)
+                self.fixture_toggle.setChecked(False)
+                self.fixture_toggle.blockSignals(False)
+                return
+            self.clear_result()
+            self.fixture = FixtureCycle()
+            self.fixture_error = ""
+            self.fixture_enabled = True
+            if self.available:
+                self.timer.start()
+        else:
+            if self.fixture_enabled and self.fixture.state != READY:
+                self.fixture_toggle.blockSignals(True)
+                self.fixture_toggle.setChecked(True)
+                self.fixture_toggle.blockSignals(False)
+                return
+            self.fixture_enabled = False
+            self.timer.stop()
+        self.fixture_mode_changed.emit(self.fixture_enabled)
+        self._fixture_status()
+        self._buttons()
+
+    def _fixture_status(self):
+        if not self.fixture_enabled:
+            self.fixture_status.setText("Ciclo manual — " + ("suporte calibrado" if self.fixture_model else "configure o suporte para automatizar"))
+            return
+        c=self.fixture
+        presence={PRESENT:"PLACA PRESENTE",EMPTY:"SUPORTE VAZIO"}.get(c.presence,"PRESENÇA INCERTA")
+        power={POWER_ON:"ENERGIZADA",POWER_OFF:"DESENERGIZADA"}.get(c.power,"ENERGIA INCERTA")
+        if c.state == LOCKED:
+            verdict=self.sequence.status if self.sequence and self.sequence.terminal else "INTERROMPIDO"
+            action=f"{verdict} — RETIRE A PLACA | novo ciclo bloqueado"
+        elif c.state == WAIT_EMPTY:
+            action="RETIRE A PLACA / CONFIRME SUPORTE VAZIO"
+        elif c.state == READY:
+            action="AGUARDANDO NOVA PLACA"
+        elif self.sequence and self.sequence.status == "ARMAR_OFF":
+            action="INICIANDO — AGUARDANDO PLACA DESENERGIZADA"
+        elif c.power != POWER_ON:
+            action="AGUARDANDO ENERGIZAÇÃO"
+        else:
+            action="INSPEÇÃO AUTOMÁTICA"
+        self.fixture_status.setText(f"{presence} | {power} | {action}"+(" | "+self.fixture_error if self.fixture_error else ""))
+        self.fixture_status.setStyleSheet("font-weight:700;color:"+("#fb923c" if c.state in (LOCKED,WAIT_EMPTY) else "#22c55e")+";")
 
     def clear_result(self):
         if self.running:
@@ -85,10 +160,16 @@ class InspectionPanel(QGroupBox):
     def set_available(self, available):
         self.available = bool(available)
         if not available:
+            if self.fixture_enabled:
+                self.fixture.interrupt()
+                self.timer.stop()
             if self.running:
                 self.cancel()
             self._clear_visual_frame()
             self._publish_visual()
+        elif self.fixture_enabled:
+            self.timer.start()
+        self._fixture_status()
         self._buttons()
 
     def _clear_visual_frame(self):
@@ -97,16 +178,17 @@ class InspectionPanel(QGroupBox):
 
     def _publish_visual(self):
         view = build_view(self.sequence,self._visual_phase)
-        self.live_button.setVisible(bool(self.sequence and self.sequence.terminal and self._visual_frame is not None))
+        self.live_button.setVisible(bool(not self.fixture_enabled and self.sequence and self.sequence.terminal and self._visual_frame is not None))
         self.visual_changed.emit(view,self._visual_frame)
 
     def release_frame(self):
-        if self.sequence is not None and self.sequence.terminal:
+        if not self.fixture_enabled and self.sequence is not None and self.sequence.terminal:
             self._clear_visual_frame()
             self._publish_visual()
 
     def _buttons(self):
-        self.start_button.setEnabled(self.available and not self.running)
+        self.start_button.setEnabled(self.available and not self.busy)
+        self.fixture_toggle.setEnabled(not self.running and ((self.fixture_enabled and self.fixture.state == READY) or (not self.fixture_enabled and self.available and self.fixture_model is not None and self.fixture_key == self.geometry_key())))
         self.auto_ng.setEnabled(not self.running)
         self.confirm_button.setEnabled(
             self.running and self.sequence.status == "AGUARDANDO"
@@ -117,8 +199,8 @@ class InspectionPanel(QGroupBox):
         )
         self.stop_button.setEnabled(self.running)
 
-    def start(self):
-        if not self.available or self.running:
+    def start(self,automatic=False):
+        if not self.available or self.running or (self.fixture_enabled and not automatic):
             return
         self.last_debug = None
         self.debug_button.setText("Copiar debug")
@@ -132,6 +214,12 @@ class InspectionPanel(QGroupBox):
             errors = [f"Não foi possível carregar configuração local ({type(exc).__name__})."]
         if errors:
             self.last_debug = build_debug(plan, self.debug_context(), errors=errors, hybrid=hybrid)
+            if automatic:
+                self.fixture.lock()
+                self.fixture_error = "CHECKS incompletos — retire a placa; consulte Copiar debug."
+                self._fixture_status()
+                self._buttons()
+                return
             show_debug(self, "Configuração incompleta",
                        f"{len(errors)} pendência(s). " + " | ".join(errors[:3]) + " — Copie o debug completo.",
                        self.last_debug)
@@ -158,11 +246,15 @@ class InspectionPanel(QGroupBox):
                 debug = build_debug(plan, self.debug_context(), self.sequence, hybrid=hybrid)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
+        if self.fixture_enabled:
+            data=json.loads(debug)
+            data["fixture"]={"state":self.fixture.state,"presence":self.fixture.presence,"power":self.fixture.power,"raw_presence":self.fixture.raw_presence,"raw_power":self.fixture.raw_power,"distances":self.fixture_distances,"error":self.fixture_error}
+            debug=json.dumps(data,ensure_ascii=False,indent=2)
         QApplication.clipboard().setText(debug)
         self.debug_button.setText("Debug copiado")
 
     def confirm(self):
-        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index or self.sequence.blink_dark:
+        if (self.fixture_enabled and not self.fixture.can_sample(False)) or not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index or self.sequence.blink_dark:
             return
         name = self.sequence.current["name"] if self.sequence.current else ""
         pattern = tuple(self.sequence.observed.get(mid, UNKNOWN) for mid in self.sequence.ids)
@@ -189,17 +281,67 @@ class InspectionPanel(QGroupBox):
         self._buttons()
 
     def finish(self):
-        self.timer.stop()
+        if self.fixture_enabled:
+            if self.fixture.state == ACTIVE:
+                self.fixture.lock()
+            if self.available:
+                self.timer.start()
+        else:
+            self.timer.stop()
         self.running_changed.emit(False)
+        self._fixture_status()
         self.render()
 
     def tick(self):
+        frame = None
+        if self.fixture_enabled:
+            if not self.available or self.fixture_key != self.geometry_key():
+                self.fixture.interrupt()
+                self.cancel()
+                self.fixture_error = "Geometria/câmera indisponível — ciclo bloqueado"
+                self._fixture_status()
+                return
+            sampled = self.fixture_snapshot()
+            if sampled is None:
+                if self.running:
+                    self.fixture.interrupt()
+                    self.cancel()
+                else:
+                    self.fixture.interrupt()
+                self._fixture_status()
+                self._buttons()
+                return
+            token,full,image=sampled
+            if token == self.fixture.last_token:
+                return
+            patches=read_fixture(full,self.fixture_model.rois)
+            presence,power,self.fixture_distances=self.fixture_model.classify(patches.get("presence"),patches.get("power"))
+            event=self.fixture.observe(token,time.monotonic(),presence,power)
+            if event == "removed":
+                self.clear_result()
+                self.fixture_error = ""
+            elif event == "start":
+                self.start(automatic=True)
+            elif event in ("power_loss","interrupted"):
+                self.fixture_error = "Alimentação interrompida" if event == "power_loss" else "Perda de frames"
+                self.cancel()
+            self._fixture_status()
+            self._buttons()
+            if not self.running:
+                return
+            if not self.fixture.can_sample(self.sequence.status == "ARMAR_OFF"):
+                self.sequence.missing()
+                self._clear_visual_frame()
+                self.render()
+                return
+            frame=(token,image)
         if not self.running:
             return
         if self.key != self.geometry_key():
             self.cancel()
             return
-        frame = self.snapshot()
+        if frame is None:
+            frame = self.snapshot()
         if frame is None:
             self.sequence.missing()
             self._clear_visual_frame()

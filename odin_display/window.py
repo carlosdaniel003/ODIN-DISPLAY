@@ -12,11 +12,13 @@ from .preview import LivePreview
 from .display_diagram import DisplayDiagram
 from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
-from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi
+from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi, orient
 from .checks import new_plan
 from .check_editor import CheckEditor
 from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
+from .fixture_dialog import FixtureDialog
+from .fixture_model import FixtureModel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -112,6 +114,11 @@ class MainWindow(QMainWindow):
         self.check_button.clicked.connect(self._configure_checks)
         self.check_button.setEnabled(False)
         tools.addWidget(self.check_button)
+        self.fixture_button = QPushButton("Configurar suporte")
+        self.fixture_button.clicked.connect(self._configure_fixture)
+        self.fixture_button.setEnabled(False)
+        tools.addWidget(self.fixture_button)
+        self._camera_buttons += (self.fixture_button,)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -169,6 +176,7 @@ class MainWindow(QMainWindow):
         self.inspection = InspectionPanel(self._load_inspection_data, self._inspection_snapshot, self._inspection_key,
                                           debug_context=self._debug_context)
         self.inspection.running_changed.connect(self._inspection_lock)
+        self.inspection.fixture_mode_changed.connect(self._fixture_mode_changed)
         self.inspection.visual_changed.connect(self._show_inspection_visual)
         layout.addWidget(self.inspection)
 
@@ -234,10 +242,10 @@ class MainWindow(QMainWindow):
             self._show_status("Aguardando câmera USB externa. Conecte o dispositivo.")
 
     def _selection_changed(self):
-        self.open_button.setEnabled(bool(self.combo.currentData()) and not (hasattr(self, "inspection") and self.inspection.running))
+        self.open_button.setEnabled(bool(self.combo.currentData()) and not (hasattr(self, "inspection") and self.inspection.busy))
 
     def _open_selected(self):
-        if self.inspection.running:
+        if self.inspection.busy:
             return
         device_id = self.combo.currentData()
         if not device_id or not any(d.id == device_id for d in self._listed):
@@ -280,11 +288,13 @@ class MainWindow(QMainWindow):
         self._format = self.camera.requested_format
         self._save_profile()
         for button in self._camera_buttons:
-            button.setEnabled(not self.inspection.running)
-        self.check_button.setEnabled(not self.inspection.running)
+            button.setEnabled(not self.inspection.busy)
+        self.check_button.setEnabled(not self.inspection.busy)
         self.inspection.set_available(True)
+        if not self.inspection.busy:
+            self._load_fixture()
         self.stack.setCurrentWidget(self.video)
-        if not self.inspection.running:
+        if not self.inspection.busy:
             self._refresh_display_layout()
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -306,7 +316,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._closing = True
-        self.inspection.cancel()
+        self.inspection.set_available(False)
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)
@@ -399,7 +409,7 @@ class MainWindow(QMainWindow):
         self._refresh_display_layout()
 
     def _configure(self):
-        if not self.camera.active_id or self.inspection.running:
+        if not self.camera.active_id or self.inspection.busy:
             return
         device_id = self.camera.active_id
         pending = []
@@ -412,6 +422,8 @@ class MainWindow(QMainWindow):
         if dialog.changed:
             self._focus = dialog.focus
             self._save_profile()
+            self._settings.remove("fixture/calibration")
+            self.inspection.configure_fixture(None,None,None,False)
             self._invalidate_calibration()
             self._update_focus_target()
         dialog.deleteLater()
@@ -519,6 +531,58 @@ class MainWindow(QMainWindow):
             raise ValueError("Geometria alterada. Abra Configurar CHECKS, confira o alinhamento e recapture referências.")
         return plan,images
 
+    def _fixture_mode_changed(self,enabled):
+        self._settings.setValue("fixture/enabled",bool(enabled))
+        self._inspection_lock(self.inspection.busy)
+
+    def _fixture_snapshot(self):
+        image=self.camera.latest_image(max_age=.5)
+        if image is None or self._inspection_key() is None:
+            return None
+        full=orient(image,self.video.rotation)
+        return self.camera.frame_id,full,full.copy(pixel_roi(full.size(),self.video.roi))
+
+    def _fixture_full(self):
+        frame=self._fixture_snapshot()
+        return frame[1] if frame else None
+
+    def _fixture_config(self):
+        try:
+            data=json.loads(str(self._settings.value("fixture/calibration","{}")))
+            if data.get("geometry") == self._inspection_key():
+                return data.get("config")
+        except (ValueError,TypeError,AttributeError):
+            pass
+        return None
+
+    def _load_fixture(self):
+        config=self._fixture_config()
+        try:
+            model=FixtureModel(config) if config else None
+        except (ValueError,TypeError,KeyError):
+            model=None
+        enabled=self._settings.value("fixture/enabled",False,type=bool)
+        self.inspection.configure_fixture(model,self._inspection_key(),self._fixture_snapshot,enabled)
+
+    def _configure_fixture(self):
+        if self.inspection.busy:
+            return
+        key=self._inspection_key()
+        image=self._fixture_full()
+        if key is None or image is None:
+            QMessageBox.warning(self,"Suporte","Aguarde um frame recente.")
+            return
+        dialog=FixtureDialog(self._fixture_full,image,self._fixture_config(),self)
+        if dialog.exec()!=dialog.DialogCode.Accepted:
+            return
+        if self._inspection_key()!=key:
+            QMessageBox.warning(self,"Suporte","Geometria alterada. Calibração não salva.")
+            return
+        model=FixtureModel(dialog.config)
+        self._settings.setValue("fixture/calibration",json.dumps({"geometry":key,"config":dialog.config}))
+        self._settings.sync()
+        self.inspection.configure_fixture(model,key,self._fixture_snapshot,True)
+
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
         if image is None or self._inspection_key() is None:
@@ -526,7 +590,7 @@ class MainWindow(QMainWindow):
         return self.camera.frame_id, judgment_image(image,self.video.rotation,self.video.roi)
 
     def _configure_checks(self):
-        if self.inspection.running:
+        if self.inspection.busy:
             return
         key = self._inspection_key()
         frame = self._inspection_snapshot()
@@ -606,6 +670,8 @@ class MainWindow(QMainWindow):
     def _refresh_display_layout(self):
         """Read the stored structure only on configuration/geometry events."""
         key = self._inspection_key()
+        if not self.inspection.busy and self.inspection.fixture_key != key:
+            self.inspection.configure_fixture(None,None,None,False)
         if not key:
             self.display_diagram.set_layout((),message="Aguardando geometria da câmera.")
             return
@@ -643,6 +709,7 @@ class MainWindow(QMainWindow):
         self.inspection_caption.setText(view.caption)
 
     def _inspection_lock(self, running):
+        running = self.inspection.busy
         active = bool(self.camera.active_id) and not self.video.selecting
         for button in self._camera_buttons:
             button.setEnabled(active and not running)
