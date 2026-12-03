@@ -36,10 +36,12 @@ class FixtureCycle:
         self.presence = self.power = UNKNOWN
         self.powered = False
         self.raw_presence = self.raw_power = UNKNOWN
+        self.uncertain_since = self.power_uncertain_since = None
 
     def lock(self):
         self.state = LOCKED
         self.powered = False
+        self.uncertain_since = self.power_uncertain_since = None
 
     def interrupt(self):
         """Loss of evidence never releases a locked board."""
@@ -52,6 +54,7 @@ class FixtureCycle:
         self.presence = self.power = UNKNOWN
         self.raw_presence = self.raw_power = UNKNOWN
         self.last_time = None
+        self.uncertain_since = self.power_uncertain_since = None
 
     def observe(self,token,now,presence,power):
         if token == self.last_token:
@@ -78,9 +81,26 @@ class FixtureCycle:
             self.state = ACTIVE
             self.powered = False
             return "start"
-        if self.state == ACTIVE and self.powered and self.power == OFF:
-            self.lock()
-            return "power_loss"
+        if self.state == ACTIVE:
+            if self.powered and self.power == OFF:
+                self.lock()
+                return "power_loss"
+            # A short occlusion pauses the engine. Sustained ambiguity could
+            # hide a board swap, so require actual empty support to rearm.
+            if presence != PRESENT:
+                self.uncertain_since = now if self.uncertain_since is None else self.uncertain_since
+                if now-self.uncertain_since >= .65:
+                    self.lock()
+                    return "presence_lost"
+            else:
+                self.uncertain_since = None
+            if self.powered and self.raw_power == UNKNOWN:
+                self.power_uncertain_since = now if self.power_uncertain_since is None else self.power_uncertain_since
+                if now-self.power_uncertain_since >= .65:
+                    self.lock()
+                    return "power_uncertain"
+            else:
+                self.power_uncertain_since = None
         return None
 
     def can_sample(self,arming):

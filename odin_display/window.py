@@ -294,7 +294,7 @@ class MainWindow(QMainWindow):
         if not self.inspection.busy:
             self._load_fixture()
         self.stack.setCurrentWidget(self.video)
-        if not self.inspection.busy:
+        if not self.inspection.running and self.inspection.sequence is None:
             self._refresh_display_layout()
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -423,7 +423,7 @@ class MainWindow(QMainWindow):
             self._focus = dialog.focus
             self._save_profile()
             self._settings.remove("fixture/calibration")
-            self.inspection.configure_fixture(None,None,None,False)
+            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
             self._invalidate_calibration()
             self._update_focus_target()
         dialog.deleteLater()
@@ -581,6 +581,9 @@ class MainWindow(QMainWindow):
         model=FixtureModel(dialog.config)
         self._settings.setValue("fixture/calibration",json.dumps({"geometry":key,"config":dialog.config}))
         self._settings.sync()
+        if self._settings.status() != QSettings.Status.NoError:
+            QMessageBox.warning(self,"Suporte","Não foi possível persistir a calibração. Ciclo não ativado.")
+            return
         self.inspection.configure_fixture(model,key,self._fixture_snapshot,True)
 
     def _inspection_snapshot(self):
@@ -671,7 +674,7 @@ class MainWindow(QMainWindow):
         """Read the stored structure only on configuration/geometry events."""
         key = self._inspection_key()
         if not self.inspection.busy and self.inspection.fixture_key != key:
-            self.inspection.configure_fixture(None,None,None,False)
+            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
         if not key:
             self.display_diagram.set_layout((),message="Aguardando geometria da câmera.")
             return

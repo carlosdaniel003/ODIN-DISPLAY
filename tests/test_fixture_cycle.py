@@ -80,6 +80,23 @@ class CycleTests(unittest.TestCase):
         frames(c,1.2,PRESENT,OFF)
         self.assertTrue(c.can_sample(True))
 
+    def test_sustained_occlusion_locks_instead_of_resuming_on_new_board(self):
+        c=self.ready()
+        frames(c,.6,PRESENT,OFF)
+        self.assertEqual(frames(c,1.2,UNKNOWN,UNKNOWN,8),["presence_lost"])
+        self.assertEqual(c.state,LOCKED)
+        self.assertFalse(frames(c,2.2,PRESENT,ON))
+        self.assertEqual(c.state,LOCKED)
+        self.assertEqual(frames(c,2.8,EMPTY,UNKNOWN),["removed"])
+
+    def test_power_uncertainty_after_power_on_locks(self):
+        c=self.ready()
+        frames(c,.6,PRESENT,OFF)
+        frames(c,1.2,PRESENT,ON)
+        self.assertTrue(c.can_sample(False))
+        self.assertEqual(frames(c,1.8,PRESENT,UNKNOWN,8),["power_uncertain"])
+        self.assertEqual(c.state,LOCKED)
+
     def test_duplicate_token_never_confirms_empty(self):
         c=FixtureCycle()
         for i in range(10):

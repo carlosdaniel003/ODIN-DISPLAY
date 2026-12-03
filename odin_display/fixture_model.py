@@ -21,11 +21,14 @@ class FixtureModel:
         if not isinstance(config,dict) or config.get("version") != 1:
             raise ValueError("Calibração do suporte inválida.")
         rois=config.get("rois",{})
-        if not all(valid_rect(rois.get(k)) for k in ("presence","power")) or overlap(rois["presence"],rois["power"]):
+        if not isinstance(rois,dict) or not all(valid_rect(rois.get(k)) for k in ("presence","power")) or overlap(rois["presence"],rois["power"]):
             raise ValueError("Defina duas regiões independentes e sem sobreposição.")
         samples=config.get("samples",{})
+        if not isinstance(samples,dict):
+            raise ValueError("Referências do suporte inválidas.")
         for state in STATES:
-            if not all(valid_vector(samples.get(state,{}).get(k)) for k in ("presence","power")):
+            sample = samples.get(state,{})
+            if not isinstance(sample,dict) or not all(valid_vector(sample.get(k)) for k in ("presence","power")):
                 raise ValueError("Capture suporte vazio, placa desligada e placa energizada.")
         self.rois={k:tuple(rois[k]) for k in ("presence","power")}
         self.samples={s:{k:tuple(samples[s][k]) for k in self.rois} for s in STATES}
