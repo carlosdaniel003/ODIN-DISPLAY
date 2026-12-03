@@ -38,7 +38,6 @@ class FixtureCycle:
 
     def lock(self):
         self.state = LOCKED
-        self.activity_seen = False
         self.uncertain_since = None
 
     def interrupt(self):

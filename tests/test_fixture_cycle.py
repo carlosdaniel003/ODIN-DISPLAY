@@ -34,6 +34,7 @@ class CycleTests(unittest.TestCase):
         c.note_activity(True)
         self.assertTrue(c.activity_seen)
         c.lock()
+        self.assertTrue(c.activity_seen)
         self.assertFalse(c.can_sample())
         self.assertFalse(frames(c,1.2,PRESENT))
         self.assertEqual(c.state,LOCKED)
