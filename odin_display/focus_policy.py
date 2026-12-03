@@ -27,3 +27,10 @@ def choose_focus(preference, auto_supported, manual_supported):
     if auto_supported:
         return {"mode": "auto"}
     return {"mode": "driver"}
+
+
+def has_feature(features, feature):
+    """PyQt6 6.8 may expose QFlags as plain Enum rather than Flag."""
+    bits = int(getattr(features, "value", features))
+    flag = int(getattr(feature, "value", feature))
+    return flag != 0 and (bits & flag) == flag

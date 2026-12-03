@@ -7,7 +7,7 @@
 - preview.py: desenho da imagem com proporção preservada e seleção do retângulo com mouse.
 - view_geometry.py: transformação única de rotação/ROI, mapeamento de letterbox e recorte em pixels nativos. A mesma função judgment_image serve para captura e futuro julgamento.
 - camera_settings.py: diálogo de formatos e controles nativos suportados, prévia do recorte durante ajuste manual.
-- focus_policy.py: preferência normalizada por dispositivo, inversão da rotação para ponto de foco e seleção baseada nas capacidades do driver. CameraSession aplica uma vez após ativação (primeiro frame), descarta o frame anterior e atualiza o alvo apenas se o ROI muda. Sem novas threads ou timers.
+- focus_policy.py: preferência normalizada por dispositivo, inversão da rotação para ponto de foco e seleção baseada nas capacidades do driver. Flags de recursos são verificadas por seus valores numéricos para compatibilidade com Enum/Flag do PyQt6 6.8. CameraSession aplica uma vez após ativação (primeiro frame), descarta o frame anterior e atualiza o alvo apenas se o ROI muda. Sem novas threads ou timers.
 - tests/: seleção de câmera, inicialização Qt e geometria de recorte.
 
 Fluxo: janela visível → enumeração → decisão por identidade → abertura de um dispositivo → primeiro frame → prévia. Mudanças da lista de dispositivos são sinalizadas por QMediaDevices. Fechamento/desconexão libera a sessão. Não se usa índice OpenCV. O formato é automático por padrão ou explicitamente escolhido entre formatos anunciados pelo driver.

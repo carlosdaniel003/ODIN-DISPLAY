@@ -7,7 +7,7 @@ from PyQt6.QtCore import QObject, QPointF, pyqtSignal
 from PyQt6.QtMultimedia import QCamera, QCameraDevice, QMediaCaptureSession, QMediaDevices, QVideoSink, QVideoFrame
 
 from .camera_policy import Device
-from .focus_policy import choose_focus, normalize_focus
+from .focus_policy import choose_focus, normalize_focus, has_feature
 
 
 def desktop_hint() -> bool:
@@ -187,21 +187,21 @@ class CameraSession(QObject):
             return None
         features = camera.supportedFeatures()
         manual = (camera.isFocusModeSupported(QCamera.FocusMode.FocusModeManual)
-                  and bool(features & QCamera.Feature.FocusDistance))
+                  and has_feature(features, QCamera.Feature.FocusDistance))
         auto = camera.isFocusModeSupported(QCamera.FocusMode.FocusModeAuto)
-        exposure = bool(features & QCamera.Feature.ExposureCompensation)
+        exposure = has_feature(features, QCamera.Feature.ExposureCompensation)
         return {
             "auto_focus": auto, "manual_focus": manual,
             "focus_auto": camera.focusMode() == QCamera.FocusMode.FocusModeAuto,
             "focus_distance": camera.focusDistance(),
-            "focus_target_supported": bool(features & QCamera.Feature.CustomFocusPoint),
+            "focus_target_supported": has_feature(features, QCamera.Feature.CustomFocusPoint),
             "exposure_supported": exposure,
             "exposure": camera.exposureCompensation(),
         }
 
     def set_exposure(self, value):
         camera = self._camera
-        if camera is not None and camera.supportedFeatures() & QCamera.Feature.ExposureCompensation:
+        if camera is not None and has_feature(camera.supportedFeatures(), QCamera.Feature.ExposureCompensation):
             camera.setExposureCompensation(float(value))
 
     @property

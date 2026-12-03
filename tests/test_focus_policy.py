@@ -1,5 +1,6 @@
 import unittest
-from odin_display.focus_policy import choose_focus, normalize_focus, focus_target
+from enum import Enum, IntFlag
+from odin_display.focus_policy import choose_focus, normalize_focus, focus_target, has_feature
 
 
 class FocusPolicyTests(unittest.TestCase):
@@ -28,3 +29,31 @@ class FocusPolicyTests(unittest.TestCase):
         for rotation,p in expected.items():
             for a,b in zip(focus_target(roi,rotation),p):
                 self.assertAlmostEqual(a,b)
+
+
+class FeatureCompatibilityTests(unittest.TestCase):
+    class Feature(Enum):
+        NONE = 0
+        EXPOSURE = 2
+        TARGET = 16
+        DISTANCE = 32
+        COMBINED = 50
+
+    def test_plain_enum_without_bitwise_operator(self):
+        f = self.Feature
+        with self.assertRaises(TypeError):
+            _ = f.COMBINED & f.EXPOSURE
+        self.assertTrue(has_feature(f.COMBINED, f.EXPOSURE))
+        self.assertTrue(has_feature(f.COMBINED, f.TARGET))
+        self.assertTrue(has_feature(f.COMBINED, f.DISTANCE))
+        self.assertFalse(has_feature(f.NONE, f.EXPOSURE))
+        self.assertFalse(has_feature(f.EXPOSURE, f.DISTANCE))
+
+    def test_integer_and_flag_values(self):
+        class Flags(IntFlag):
+            EXPOSURE = 2
+            DISTANCE = 32
+        self.assertTrue(has_feature(34, Flags.DISTANCE))
+        self.assertTrue(has_feature(Flags.EXPOSURE | Flags.DISTANCE, Flags.EXPOSURE))
+        self.assertFalse(has_feature(0, Flags.DISTANCE))
+        self.assertFalse(has_feature(34, 0))
