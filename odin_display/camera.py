@@ -3,10 +3,11 @@ import ctypes
 import sys
 import time
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, QPointF, pyqtSignal
 from PyQt6.QtMultimedia import QCamera, QCameraDevice, QMediaCaptureSession, QMediaDevices, QVideoSink, QVideoFrame
 
 from .camera_policy import Device
+from .focus_policy import choose_focus, normalize_focus
 
 
 def desktop_hint() -> bool:
@@ -57,6 +58,10 @@ class CameraSession(QObject):
         self._received_at = 0.0
         self._format_key = ""
         self._frame_id = 0
+        self._focus_preference = {"mode": "auto"}
+        self._focus_target = (.5, .5)
+        self._focus_initialized = False
+        self._focus_description = "Foco: driver"
 
     @property
     def frame_id(self):
@@ -69,7 +74,7 @@ class CameraSession(QObject):
     def devices(self) -> list[Device]:
         return [describe(d) for d in QMediaDevices.videoInputs()]
 
-    def open(self, device_id: str, format_key: str = "") -> bool:
+    def open(self, device_id: str, format_key: str = "", focus=None, target=(.5,.5)) -> bool:
         if self._active_id == device_id and self._camera is not None and self._format_key == format_key:
             return True
         self.close()
@@ -79,6 +84,8 @@ class CameraSession(QObject):
             return False
         camera = QCamera(native, self)
         self._camera = camera
+        self._focus_preference = normalize_focus(focus)
+        self._focus_target = target
         self._format_key = format_key
         if format_key:
             selected = next((fmt for fmt in native.videoFormats() if self.format_key(fmt) == format_key), None)
@@ -101,6 +108,10 @@ class CameraSession(QObject):
     def _on_frame(self, frame):
         if self._camera is None or self.sender() is not self._sink or not frame.isValid():
             return
+        if not self._focus_initialized:
+            self._focus_initialized = True
+            self.apply_focus(self._focus_preference, self._focus_target)
+            return  # Discard frame captured before focus request.
         self._latest = QVideoFrame(frame)
         self._frame_id += 1
         self._received_at = time.monotonic()
@@ -130,6 +141,8 @@ class CameraSession(QObject):
         self._latest = None
         self._received_at = 0.0
         self._format_key = ""
+        self._focus_initialized = False
+        self._focus_description = "Foco: driver"
         if sink is not None:
             sink.videoFrameChanged.disconnect(self._on_frame)
             self._session.setVideoSink(None)
@@ -181,6 +194,7 @@ class CameraSession(QObject):
             "auto_focus": auto, "manual_focus": manual,
             "focus_auto": camera.focusMode() == QCamera.FocusMode.FocusModeAuto,
             "focus_distance": camera.focusDistance(),
+            "focus_target_supported": bool(features & QCamera.Feature.CustomFocusPoint),
             "exposure_supported": exposure,
             "exposure": camera.exposureCompensation(),
         }
@@ -190,12 +204,49 @@ class CameraSession(QObject):
         if camera is not None and camera.supportedFeatures() & QCamera.Feature.ExposureCompensation:
             camera.setExposureCompensation(float(value))
 
-    def set_focus(self, automatic, distance):
+    @property
+    def focus_description(self):
+        return self._focus_description
+
+    def focus_context(self):
+        return {"requested": self._focus_preference, "target": self._focus_target,
+                "description": self._focus_description, "driver_controls": self.controls() or {}}
+
+    def apply_focus(self, preference, target=None):
+        if target is not None:
+            self._focus_target = target
+        self._focus_preference = normalize_focus(preference)
         camera = self._camera
         if camera is None:
             return
-        mode = QCamera.FocusMode.FocusModeAuto if automatic else QCamera.FocusMode.FocusModeManual
-        if camera.isFocusModeSupported(mode):
-            camera.setFocusMode(mode)
-            if not automatic and camera.supportedFeatures() & QCamera.Feature.FocusDistance:
-                camera.setFocusDistance(float(distance))
+        controls = self.controls()
+        mode = choose_focus(self._focus_preference, controls["auto_focus"], controls["manual_focus"])
+        if mode["mode"] == "manual":
+            camera.setFocusMode(QCamera.FocusMode.FocusModeManual)
+            camera.setFocusDistance(mode["distance"])
+            if camera.focusMode() == QCamera.FocusMode.FocusModeManual and abs(camera.focusDistance()-mode["distance"]) <= .02:
+                self._focus_description = f"Foco manual: {camera.focusDistance():.3f}"
+            else:
+                self._focus_description = "Foco manual não confirmado pelo driver"
+        elif mode["mode"] == "auto":
+            camera.setFocusMode(QCamera.FocusMode.FocusModeAuto)
+            if controls["focus_target_supported"]:
+                camera.setCustomFocusPoint(QPointF(*self._focus_target))
+            if camera.focusMode() != QCamera.FocusMode.FocusModeAuto:
+                self._focus_description = "Foco automático não confirmado pelo driver"
+            elif controls["focus_target_supported"]:
+                self._focus_description = "Foco automático: centro do recorte solicitado"
+            else:
+                self._focus_description = "Foco automático: área definida pelo driver"
+        else:
+            self._focus_description = "Foco: controle pelo driver/ajuste físico"
+        self._latest = None
+        self._received_at = 0.0
+        self.frame_changed.emit()
+
+    def set_focus_target(self, target):
+        if target == self._focus_target:
+            return
+        self._focus_target = target
+        if self._focus_preference["mode"] == "auto" and self._focus_initialized:
+            self.apply_focus(self._focus_preference, target)

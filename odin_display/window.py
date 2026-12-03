@@ -10,6 +10,7 @@ from PyQt6.QtCore import QStandardPaths
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from .preview import LivePreview
 from .camera_settings import CameraSettingsDialog
+from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .checks import new_plan
 from .check_editor import CheckEditor
@@ -52,6 +53,7 @@ class MainWindow(QMainWindow):
         self._profile_id = None
         self._roi_size = None
         self._format = ""
+        self._focus = normalize_focus(None)
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -211,7 +213,7 @@ class MainWindow(QMainWindow):
         self.inspection.clear_result()
         self._load_profile(device_id)
         self._timeout.start()
-        if not self.camera.open(device_id, self._format):
+        if not self.camera.open(device_id, self._format, self._focus, self._focus_target()):
             self._timeout.stop()
 
     def _show_status(self, message):
@@ -244,7 +246,7 @@ class MainWindow(QMainWindow):
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
         timing = f"  |  abertura: {elapsed:.0f} ms" if elapsed >= 0 else ""
-        self.details.setText(f"{width} × {height}{timing}  |  ESC / F11")
+        self.details.setText(f"{width} × {height}{timing}  |  {self.camera.focus_description}  |  ESC / F11")
 
     def _no_frame(self):
         self.camera.close()
@@ -280,22 +282,34 @@ class MainWindow(QMainWindow):
             size = values.get("size")
             self._roi_size = tuple(size) if isinstance(size, list) and len(size) == 2 else None
             self._format = str(values.get("format", ""))
+            self._focus = normalize_focus(values.get("focus"))
         except (ValueError, TypeError, AttributeError):
             self.video.rotation, self.video.roi = 0, FULL_ROI
             self._roi_size, self._format = None, ""
+            self._focus = normalize_focus(None)
 
     def _save_profile(self):
         if self._profile_id:
             self._settings.setValue(self._profile_key(), json.dumps({
                 "rotation": self.video.rotation, "roi": self.video.roi,
-                "size": self._roi_size, "format": self._format,
+                "size": self._roi_size, "format": self._format, "focus": self._focus,
             }))
+
+    def _focus_target(self):
+        return focus_target(self.video.roi, self.video.rotation)
+
+    def _update_focus_target(self):
+        self.camera.set_focus_target(self._focus_target())
+        if self.camera.active_id and self._roi_size:
+            width,height = self._roi_size
+            self.details.setText(f"{width} × {height}  |  {self.camera.focus_description}  |  ESC / F11")
 
     def _rotate(self, degrees):
         self._cancel_roi()
         self.inspection.clear_result()
         self.video.rotation = (self.video.rotation + degrees) % 360
         self.video.roi = FULL_ROI
+        self._update_focus_target()
         self._save_profile()
         self.video.update()
         self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
@@ -323,6 +337,7 @@ class MainWindow(QMainWindow):
     def _apply_roi(self, roi):
         self.inspection.clear_result()
         self.video.roi = normalize_roi(roi)
+        self._update_focus_target()
         self._cancel_roi()
         self._save_profile()
         self.status.setText("Recorte salvo | Exibindo área de julgamento")
@@ -331,14 +346,29 @@ class MainWindow(QMainWindow):
         self.inspection.clear_result()
         self._cancel_roi()
         self.video.roi = FULL_ROI
+        self._update_focus_target()
         self._save_profile()
         self.video.update()
 
     def _configure(self):
-        if self.camera.active_id and not self.inspection.running:
-            CameraSettingsDialog(self.camera, self._apply_format, self).exec()
-            # Driver settings can change photometry; invalidate prior calibrations for this profile.
+        if not self.camera.active_id or self.inspection.running:
+            return
+        device_id = self.camera.active_id
+        pending = []
+        dialog = CameraSettingsDialog(self.camera, pending.append, self._focus,
+                                      self.video.rotation, self.video.roi, self)
+        dialog.exec()
+        if self.camera.active_id != device_id:
+            dialog.deleteLater()
+            return
+        if dialog.changed:
+            self._focus = dialog.focus
+            self._save_profile()
             self._invalidate_calibration()
+            self._update_focus_target()
+        dialog.deleteLater()
+        if pending:
+            self._apply_format(pending[-1])
 
     def _apply_format(self, key):
         device_id = self.camera.active_id
@@ -349,7 +379,7 @@ class MainWindow(QMainWindow):
         self._reset_roi()
         self.camera.close()
         self._timeout.start()
-        if not self.camera.open(device_id, key):
+        if not self.camera.open(device_id, key, self._focus, self._focus_target()):
             self._timeout.stop()
 
     def _take_photo(self):
@@ -386,7 +416,8 @@ class MainWindow(QMainWindow):
 
     def _debug_context(self):
         return {"camera_resolution": self._roi_size, "rotation": self.video.rotation,
-                "roi": list(self.video.roi), "format": self.camera.requested_format}
+                "roi": list(self.video.roi), "format": self.camera.requested_format,
+                "focus": self.camera.focus_context()}
 
     def _reference_store(self, key):
         root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
