@@ -13,7 +13,7 @@ from .check_progress_widget import CheckProgressWidget
 from .inspection_visual import build_view
 from .auto_ng import REASONS
 from .blink_policy import is_blinking
-from .fixture_cycle import FixtureCycle, WAIT_EMPTY, READY, ACTIVE, LOCKED, PRESENT, EMPTY, ON as POWER_ON, OFF as POWER_OFF
+from .fixture_cycle import FixtureCycle, WAIT_EMPTY, READY, ACTIVE, LOCKED, PRESENT, EMPTY
 from .fixture_reader import read_fixture
 
 
@@ -131,7 +131,7 @@ class InspectionPanel(QGroupBox):
             return
         c=self.fixture
         presence={PRESENT:"PLACA PRESENTE",EMPTY:"SUPORTE VAZIO"}.get(c.presence,"PRESENÇA INCERTA")
-        power={POWER_ON:"ENERGIZADA",POWER_OFF:"DESENERGIZADA"}.get(c.power,"ENERGIA INCERTA") if c.presence != EMPTY else "SEM PLACA"
+        power=("ATIVIDADE DO DISPLAY DETECTADA" if c.activity_seen else "SEM ATIVIDADE CONFIRMADA") if c.presence != EMPTY else "SEM PLACA"
         if c.state == LOCKED:
             verdict=self.sequence.status if self.sequence and self.sequence.terminal else "INTERROMPIDO"
             action=f"{verdict} — RETIRE A PLACA | novo ciclo bloqueado"
@@ -140,9 +140,9 @@ class InspectionPanel(QGroupBox):
         elif c.state == READY:
             action="AGUARDANDO NOVA PLACA"
         elif self.sequence and self.sequence.status == "ARMAR_OFF":
-            action="INICIANDO — AGUARDANDO PLACA DESENERGIZADA"
-        elif c.power != POWER_ON:
-            action="AGUARDANDO ENERGIZAÇÃO"
+            action="AGUARDE ARMAMENTO OFF ANTES DE LIGAR"
+        elif not c.activity_seen:
+            action="AGUARDANDO ENERGIZAÇÃO / HI"
         else:
             action="INSPEÇÃO AUTOMÁTICA"
         self.fixture_status.setText(f"{presence} | {power} | {action}"+(" | "+self.fixture_error if self.fixture_error else ""))
@@ -258,13 +258,13 @@ class InspectionPanel(QGroupBox):
                 debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
         if self.fixture_enabled or self.fixture_required:
             data=json.loads(debug)
-            data["fixture"]={"requires_calibration":self.fixture_required,"state":self.fixture.state,"presence":self.fixture.presence,"power":self.fixture.power,"raw_presence":self.fixture.raw_presence,"raw_power":self.fixture.raw_power,"distances":self.fixture_distances,"error":self.fixture_error}
+            data["fixture"]={"requires_calibration":self.fixture_required,"state":self.fixture.state,"presence":self.fixture.presence,"activity_seen":self.fixture.activity_seen,"raw_presence":self.fixture.raw_presence,"distances":self.fixture_distances,"error":self.fixture_error}
             debug=json.dumps(data,ensure_ascii=False,indent=2)
         QApplication.clipboard().setText(debug)
         self.debug_button.setText("Debug copiado")
 
     def confirm(self):
-        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index or self.sequence.blink_dark or (self.fixture_enabled and not self.fixture.can_sample(False)):
+        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index or self.sequence.blink_dark or (self.fixture_enabled and not self.fixture.can_sample()):
             return
         name = self.sequence.current["name"] if self.sequence.current else ""
         pattern = tuple(self.sequence.observed.get(mid, UNKNOWN) for mid in self.sequence.ids)
@@ -326,21 +326,21 @@ class InspectionPanel(QGroupBox):
             if token == self.fixture.last_token:
                 return
             patches=read_fixture(full,self.fixture_model.rois)
-            presence,power,self.fixture_distances=self.fixture_model.classify(patches.get("presence"),patches.get("power"))
-            event=self.fixture.observe(token,time.monotonic(),presence,power)
+            presence,self.fixture_distances=self.fixture_model.classify(patches.get("presence"))
+            event=self.fixture.observe(token,time.monotonic(),presence)
             if event == "removed":
                 self.clear_result()
                 self.fixture_error = ""
             elif event == "start":
                 self.start(automatic=True)
-            elif event in ("power_loss","interrupted","presence_lost","power_uncertain"):
-                self.fixture_error = {"power_loss":"Alimentação interrompida","interrupted":"Perda de frames","presence_lost":"Presença incerta por tempo excessivo","power_uncertain":"Energia incerta por tempo excessivo"}[event]
+            elif event in ("interrupted","presence_lost"):
+                self.fixture_error = {"interrupted":"Perda de frames","presence_lost":"Presença incerta por tempo excessivo"}[event]
                 self.cancel()
             self._fixture_status()
             self._buttons()
             if not self.running:
                 return
-            if not self.fixture.can_sample(self.sequence.status == "ARMAR_OFF"):
+            if not self.fixture.can_sample():
                 self.sequence.missing()
                 self._clear_visual_frame()
                 self.render()
@@ -364,6 +364,13 @@ class InspectionPanel(QGroupBox):
         phase = -1 if self.sequence.status == "ARMAR_OFF" else self.sequence.index
         readings, spatial = read_observations(image,self.sequence.plan["masks"],self.sequence.hybrid)
         self.sequence.feed(token,time.monotonic(),readings,spatial)
+        if self.fixture_enabled and phase >= 0:
+            # No duplicate classifier: reuse individually calibrated ON readings.
+            # This is a historical positive indication, not a voltage measurement.
+            positive = any(self.sequence.observed.get(mid) == ON
+                           for mid,limits in self.sequence.limits.items() if limits is not None)
+            self.fixture.note_activity(positive)
+            self._fixture_status()
         # Store exactly the evaluated crop and its pre-feed phase: feed can advance.
         self._visual_frame = image
         self._visual_phase = phase
@@ -401,7 +408,7 @@ class InspectionPanel(QGroupBox):
             summary += " | Sequência concluída"
         self.progress.setText(summary)
         if s.status == "ARMAR_OFF":
-            detail = "Aguardando todos os segmentos APAGADOS. Posicione a placa desligada e depois ligue."
+            detail = "Aguardando todos os segmentos APAGADOS. Posicione a placa desligada; ligue somente após o armamento."
         elif s.status == "AGUARDANDO":
             expected = s.current["states"]
             correct = sum(s.observed.get(mid) == value for mid,value in expected.items())

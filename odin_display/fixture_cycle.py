@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 
 EMPTY, PRESENT, UNKNOWN = "empty", "present", "unknown"
-OFF, ON = "off", "on"
 WAIT_EMPTY, READY, ACTIVE, LOCKED = "wait_empty", "ready", "active", "locked"
 
 
@@ -31,17 +30,16 @@ class FixtureCycle:
     def __init__(self):
         self.state = WAIT_EMPTY
         self.presence_filter = Stable()
-        self.power_filter = Stable()
         self.last_token = self.last_time = None
-        self.presence = self.power = UNKNOWN
-        self.powered = False
-        self.raw_presence = self.raw_power = UNKNOWN
-        self.uncertain_since = self.power_uncertain_since = None
+        self.presence = UNKNOWN
+        self.activity_seen = False
+        self.raw_presence = UNKNOWN
+        self.uncertain_since = None
 
     def lock(self):
         self.state = LOCKED
-        self.powered = False
-        self.uncertain_since = self.power_uncertain_since = None
+        self.activity_seen = False
+        self.uncertain_since = None
 
     def interrupt(self):
         """Loss of evidence never releases a locked board."""
@@ -50,13 +48,12 @@ class FixtureCycle:
         elif self.state == READY:
             self.state = WAIT_EMPTY
         self.presence_filter.reset()
-        self.power_filter.reset()
-        self.presence = self.power = UNKNOWN
-        self.raw_presence = self.raw_power = UNKNOWN
+        self.presence = UNKNOWN
+        self.raw_presence = UNKNOWN
         self.last_time = None
-        self.uncertain_since = self.power_uncertain_since = None
+        self.uncertain_since = None
 
-    def observe(self,token,now,presence,power):
+    def observe(self,token,now,presence):
         if token == self.last_token:
             return None
         lost = self.last_time is not None and (now <= self.last_time or now-self.last_time > .65)
@@ -69,22 +66,17 @@ class FixtureCycle:
                 return "interrupted"
         self.last_token,self.last_time = token,now
         self.raw_presence = presence
-        self.raw_power = power if presence == PRESENT else UNKNOWN
         self.presence = self.presence_filter.feed(presence,now,.30,3)
-        self.power = self.power_filter.feed(self.raw_power,now,.10,2)
         if self.presence == EMPTY:
             if self.state != READY:
                 self.state = READY
-                self.powered = False
+                self.activity_seen = False
                 return "removed"
         elif self.presence == PRESENT and self.state == READY:
             self.state = ACTIVE
-            self.powered = False
+            self.activity_seen = False
             return "start"
         if self.state == ACTIVE:
-            if self.powered and self.power == OFF:
-                self.lock()
-                return "power_loss"
             # A short occlusion pauses the engine. Sustained ambiguity could
             # hide a board swap, so require actual empty support to rearm.
             if presence != PRESENT:
@@ -94,23 +86,13 @@ class FixtureCycle:
                     return "presence_lost"
             else:
                 self.uncertain_since = None
-            if self.powered and self.raw_power == UNKNOWN:
-                self.power_uncertain_since = now if self.power_uncertain_since is None else self.power_uncertain_since
-                if now-self.power_uncertain_since >= .65:
-                    self.lock()
-                    return "power_uncertain"
-            else:
-                self.power_uncertain_since = None
         return None
 
-    def can_sample(self,arming):
-        if self.state != ACTIVE or self.raw_presence != PRESENT or self.presence != PRESENT:
-            return False
-        # OFF before arm; after arm, require independent ON. The display
-        # itself may legitimately blink while the power indicator remains ON.
-        if arming:
-            return self.raw_power == OFF and self.power == OFF
-        if self.raw_power == ON and self.power == ON:
-            self.powered = True
-            return True
-        return False
+    def can_sample(self):
+        return (self.state == ACTIVE and self.raw_presence == PRESENT
+                and self.presence == PRESENT)
+
+    def note_activity(self,positive):
+        """Latch positive optical evidence; darkness never means loss of power."""
+        if self.can_sample() and positive:
+            self.activity_seen = True
