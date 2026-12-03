@@ -1,82 +1,42 @@
-"""Operator calibration of physical presence on the full oriented frame."""
-from PyQt6.QtCore import QRectF,Qt,pyqtSignal
-from PyQt6.QtGui import QColor,QPainter,QPen
-from PyQt6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-                             QMessageBox,QWidget)
-from .view_geometry import fit_rect,selection_roi
+"""Calibrate presence from the existing crop; no editable geometry."""
+from PyQt6.QtCore import QRectF,Qt
+from PyQt6.QtGui import QColor,QPainter
+from PyQt6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QMessageBox,QWidget
+from .view_geometry import fit_rect
 from .fixture_reader import read_fixture
 from .fixture_model import FixtureModel,presence_config
 
 
-class RegionCanvas(QWidget):
-    selected=pyqtSignal(object)
+class CropPreview(QWidget):
     def __init__(self,image):
         super().__init__()
         self.image=image
-        self.rois={}
-        self.start=self.end=None
-        self.fitted=QRectF()
-        self.setMinimumSize(500,250)
-        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setMinimumSize(320,180)
 
     def paintEvent(self,event):
         p=QPainter(self)
         p.fillRect(self.rect(),QColor("#020617"))
-        self.fitted=fit_rect(self.image.size(),QRectF(self.rect()))
-        p.drawImage(self.fitted,self.image)
-        for key,roi in self.rois.items():
-            x,y,w,h=roi
-            r=QRectF(self.fitted.x()+x*self.fitted.width(),self.fitted.y()+y*self.fitted.height(),
-                      w*self.fitted.width(),h*self.fitted.height())
-            p.setPen(QPen(QColor("#22c55e"),2))
-            p.drawRect(r)
-            p.drawText(r.topLeft(), "PRESENÇA")
-        if self.start is not None and self.end is not None:
-            p.setPen(QPen(QColor("#fbbf24"),2))
-            p.drawRect(QRectF(self.start,self.end).normalized().intersected(self.fitted))
-
-    def mousePressEvent(self,e):
-        if e.button()==Qt.MouseButton.LeftButton and self.fitted.contains(e.position()):
-            self.start=self.end=e.position()
-            self.update()
-
-    def mouseMoveEvent(self,e):
-        if self.start is not None:
-            self.end=e.position()
-            self.update()
-
-    def mouseReleaseEvent(self,e):
-        if self.start is None or e.button()!=Qt.MouseButton.LeftButton:
-            return
-        roi=selection_roi(QRectF(self.start,e.position()),self.fitted,self.image.size())
-        self.start=self.end=None
-        if roi:
-            self.selected.emit(roi)
-        self.update()
+        p.drawImage(fit_rect(self.image.size(),QRectF(self.rect())),self.image)
 
 
 class FixtureDialog(QDialog):
-    def __init__(self,snapshot,image,config=None,parent=None):
+    def __init__(self,snapshot,image,masks,config=None,parent=None):
         super().__init__(parent)
         self.setWindowTitle("Configurar presença da placa")
-        self.resize(960,650)
+        self.resize(960,600)
         self.snapshot=snapshot
-        self.config=presence_config(config)
+        self.config=presence_config(config,masks)
         layout=QVBoxLayout(self)
-        note=QLabel("Marque uma região física fixa da placa que contraste com o suporte vazio, fora dos segmentos luminosos. "
-                    "Capture as três condições para confirmar que a presença independe da iluminação. "
-                    "A atividade elétrica será apenas inferida pela luz dos segmentos já cadastrados; não há região de energia.")
+        note=QLabel("RECORTE ATUAL DA CÂMERA — utilizado automaticamente. "
+                    "Não é necessário desenhar outra região. As máscaras dos segmentos são excluídas "
+                    "da análise de presença, e apenas detalhes físicos estáveis são utilizados. "
+                    "Capture as três condições abaixo.")
         note.setWordWrap(True)
         layout.addWidget(note)
-        row=QHBoxLayout()
-        row.addWidget(QLabel("Arraste para definir a região de PRESENÇA"),1)
         refresh=QPushButton("Atualizar imagem")
         refresh.clicked.connect(self._refresh)
-        row.addWidget(refresh)
-        layout.addLayout(row)
-        self.canvas=RegionCanvas(image)
-        self.canvas.rois=self.config["rois"]
-        self.canvas.selected.connect(self._select)
+        layout.addWidget(refresh)
+        self.canvas=CropPreview(image)
         layout.addWidget(self.canvas,1)
         row=QHBoxLayout()
         self.capture={}
@@ -103,47 +63,39 @@ class FixtureDialog(QDialog):
     def _refresh(self):
         image=self.snapshot()
         if image is None:
-            QMessageBox.warning(self,"Suporte","Sem frame recente da câmera.")
+            QMessageBox.warning(self,"Suporte","Sem frame recente do recorte da câmera.")
             return
         self.canvas.image=image
         self.canvas.update()
 
-    def _select(self,roi):
-        self.config["rois"]["presence"]=list(roi)
-        self.config["samples"].clear()
-        self.canvas.update()
-        self._status()
-
     def _capture(self,state):
-        if set(self.config["rois"])!={"presence"}:
-            return
         image=self.snapshot()
         if image is None:
-            QMessageBox.warning(self,"Suporte","Sem frame recente da câmera.")
+            QMessageBox.warning(self,"Suporte","Sem frame recente do recorte da câmera.")
             return
         self.canvas.image=image
         self.canvas.update()
         text={"empty":"O suporte está realmente vazio?",
               "off":"A placa está corretamente encaixada e sem alimentação?",
-              "on":"A placa está encaixada e o HI está visível? A região física de presença não deve mudar com a luz."}[state]
+              "on":"A placa está encaixada e o HI está visível?"}[state]
         if QMessageBox.question(self,"Confirmar referência",text)!=QMessageBox.StandardButton.Yes:
             return
-        values=read_fixture(image,self.config["rois"])
-        if any(v is None for v in values.values()):
-            QMessageBox.warning(self,"Suporte","Região demasiado pequena.")
+        values=read_fixture(image)
+        if values is None:
+            QMessageBox.warning(self,"Suporte","Recorte inválido ou demasiado pequeno.")
             return
-        self.config["samples"][state]={k:list(v) for k,v in values.items()}
+        self.config["samples"][state]=list(values)
         self._status()
 
     def _status(self):
         for state,(button,title) in self.capture.items():
             button.setText(title+(" — OK" if state in self.config["samples"] else ""))
-            button.setEnabled(set(self.config["rois"])=={"presence"})
+            button.setEnabled(bool(self.config["excluded"]))
         try:
             model=FixtureModel(self.config)
         except (ValueError,TypeError,KeyError) as exc:
             self.status.setText(str(exc))
             self.save.setEnabled(False)
         else:
-            self.status.setText(f"Presença distinguível: {model.presence_gap:.1f} | variação com HI: {model.presence_variation:.1f}. Validação física necessária.")
+            self.status.setText(f"{len(model.cells)} regiões estáveis | contraste: {model.presence_gap:.1f} | variação com HI: {model.presence_variation:.1f}. Validação física necessária.")
             self.save.setEnabled(True)

@@ -12,13 +12,13 @@ from .preview import LivePreview
 from .display_diagram import DisplayDiagram
 from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
-from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi, orient
+from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi
 from .checks import new_plan
 from .check_editor import CheckEditor
 from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
 from .fixture_dialog import FixtureDialog
-from .fixture_model import FixtureModel
+from .fixture_model import FixtureModel,presence_config
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -535,16 +535,11 @@ class MainWindow(QMainWindow):
         self._settings.setValue("fixture/enabled",bool(enabled))
         self._inspection_lock(self.inspection.busy)
 
-    def _fixture_snapshot(self):
-        image=self.camera.latest_image(max_age=.5)
-        if image is None or self._inspection_key() is None:
-            return None
-        full=orient(image,self.video.rotation)
-        return self.camera.frame_id,full,full.copy(pixel_roi(full.size(),self.video.roi))
-
-    def _fixture_full(self):
-        frame=self._fixture_snapshot()
-        return frame[1] if frame else None
+    def _fixture_masks(self):
+        plan,_,mismatch=self._load_check_data(include_images=False)
+        if mismatch or plan is None or not plan["masks"]:
+            raise ValueError("Configure os CHECKS no recorte atual antes de calibrar o suporte.")
+        return plan["masks"]
 
     def _fixture_config(self):
         try:
@@ -556,23 +551,31 @@ class MainWindow(QMainWindow):
         return None
 
     def _load_fixture(self):
-        config=self._fixture_config()
         try:
-            model=FixtureModel(config) if config else None
-        except (ValueError,TypeError,KeyError):
+            config=presence_config(self._fixture_config(),self._fixture_masks())
+            model=FixtureModel(config)
+        except (OSError,ValueError,TypeError,KeyError):
             model=None
         enabled=self._settings.value("fixture/enabled",False,type=bool)
-        self.inspection.configure_fixture(model,self._inspection_key(),self._fixture_snapshot,enabled)
+        self.inspection.configure_fixture(model,self._inspection_key(),self._inspection_snapshot,enabled)
 
     def _configure_fixture(self):
         if self.inspection.busy:
             return
         key=self._inspection_key()
-        image=self._fixture_full()
-        if key is None or image is None:
+        frame=self._inspection_snapshot()
+        if key is None or frame is None:
             QMessageBox.warning(self,"Suporte","Aguarde um frame recente.")
             return
-        dialog=FixtureDialog(self._fixture_full,image,self._fixture_config(),self)
+        try:
+            masks=self._fixture_masks()
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            QMessageBox.warning(self,"Suporte",str(exc))
+            return
+        def snapshot():
+            current=self._inspection_snapshot() if key == self._inspection_key() else None
+            return current[1] if current else None
+        dialog=FixtureDialog(snapshot,frame[1],masks,self._fixture_config(),self)
         if dialog.exec()!=dialog.DialogCode.Accepted:
             return
         if self._inspection_key()!=key:
@@ -584,7 +587,7 @@ class MainWindow(QMainWindow):
         if self._settings.status() != QSettings.Status.NoError:
             QMessageBox.warning(self,"Suporte","Não foi possível persistir a calibração. Ciclo não ativado.")
             return
-        self.inspection.configure_fixture(model,key,self._fixture_snapshot,True)
+        self.inspection.configure_fixture(model,key,self._inspection_snapshot,True)
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
@@ -644,6 +647,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "CHECKS", f"Falha ao salvar ({type(exc).__name__}); configuração anterior preservada.")
                 return
             self.inspection.clear_result()
+            self._load_fixture()
             self._refresh_display_layout()
             self.status.setText("Configuração CHECKS salva localmente.")
 

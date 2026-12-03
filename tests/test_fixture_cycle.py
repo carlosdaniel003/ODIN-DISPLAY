@@ -1,6 +1,6 @@
 import unittest
 from odin_display.fixture_cycle import FixtureCycle, EMPTY, PRESENT, UNKNOWN, WAIT_EMPTY, READY, ACTIVE, LOCKED
-from odin_display.fixture_model import FixtureModel,LENGTH,presence_config
+from odin_display.fixture_model import FixtureModel,LENGTH,GRID,presence_config
 
 
 def frames(c,start,presence,n=5):
@@ -97,12 +97,12 @@ class CycleTests(unittest.TestCase):
 
 
 class FixtureModelTests(unittest.TestCase):
+    masks=[{"id":"MASK_001","roi":[.3,.3,.3,.3]}]
+
     def config(self):
-        v=lambda x:[x]*LENGTH
-        return {"version":2,"rois":{"presence":[0,0,.2,.2]},
-                "samples":{"empty":{"presence":v(20)},
-                           "off":{"presence":v(100)},
-                           "on":{"presence":v(105)}}}
+        c=presence_config(None,self.masks)
+        c["samples"]={"empty":[20]*LENGTH,"off":[100]*LENGTH,"on":[105]*LENGTH}
+        return c
 
     def test_three_states_and_ambiguous_occlusion(self):
         m=FixtureModel(self.config())
@@ -112,16 +112,52 @@ class FixtureModelTests(unittest.TestCase):
         self.assertEqual(m.classify(v(105))[0],PRESENT)
         self.assertEqual(m.classify(v(60))[0],UNKNOWN)
 
-    def test_legacy_presence_migrates_without_power(self):
+    def test_luminous_mask_does_not_affect_presence(self):
         c=self.config()
-        c["version"]=1
-        c["rois"]["power"]=[.5,0,.2,.2]
-        self.assertEqual(presence_config(c),self.config())
-        self.assertEqual(FixtureModel(c).classify([100]*LENGTH)[0],PRESENT)
+        m=FixtureModel(c)
+        bright=list(c["samples"]["off"])
+        for y in range(10,19):
+            for x in range(10,19):
+                k=(y*GRID+x)*3
+                bright[k:k+3]=[255,255,255]
+        self.assertEqual(m.classify(bright)[0],PRESENT)
+        self.assertTrue(all(not (10<=i%GRID<19 and 10<=i//GRID<19) for i in m.cells))
 
-    def test_presence_region_changes_with_power_rejected(self):
+    def test_old_independent_roi_requires_recapture(self):
+        old={"version":2,"rois":{"presence":[0,0,.2,.2]},
+             "samples":{"empty":{"presence":[20]*768}}}
+        c=presence_config(old,self.masks)
+        self.assertEqual(c["samples"],{})
+        self.assertEqual(c["version"],3)
+
+    def test_mask_geometry_change_requires_recapture(self):
         c=self.config()
-        c["samples"]["on"]["presence"]=[210]*LENGTH
+        self.assertEqual(presence_config(c,self.masks),c)
+        changed=[{"id":"MASK_001","roi":[.4,.3,.3,.3]}]
+        self.assertEqual(presence_config(c,changed)["samples"],{})
+
+    def test_unstable_physical_features_reject(self):
+        c=self.config()
+        c["samples"]["on"]=[210]*LENGTH
+        with self.assertRaises(ValueError):
+            FixtureModel(c)
+
+    def test_no_physical_contrast_rejects(self):
+        c=self.config()
+        c["samples"]["off"]=[20]*LENGTH
+        c["samples"]["on"]=[20]*LENGTH
+        with self.assertRaises(ValueError):
+            FixtureModel(c)
+
+    def test_only_luminous_region_differs_rejects(self):
+        c=self.config()
+        c["samples"]["off"]=[20]*LENGTH
+        c["samples"]["on"]=[20]*LENGTH
+        for y in range(10,19):
+            for x in range(10,19):
+                k=(y*GRID+x)*3
+                c["samples"]["off"][k:k+3]=[100]*3
+                c["samples"]["on"][k:k+3]=[105]*3
         with self.assertRaises(ValueError):
             FixtureModel(c)
 
