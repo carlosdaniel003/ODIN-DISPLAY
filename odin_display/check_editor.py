@@ -1,17 +1,19 @@
 """Local, explicit configuration of mask geometry, expectations and references."""
 from copy import deepcopy
 from datetime import datetime, timezone
+import json
 
 from PyQt6.QtCore import QByteArray, QBuffer, QIODevice, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QHeaderView, QAbstractItemView,
+    QHeaderView, QAbstractItemView, QFileDialog,
 )
 
 from .checks import ON, OFF, calibration_details, overlap, validate, valid_sample
 from .reference_store import image_key
+from .recipe_store import from_debug
 from .check_debug import build_debug, show_debug
 from .segment_reader import read_segments, prepare_hybrid
 from .view_geometry import fit_rect, selection_roi
@@ -69,7 +71,7 @@ class MaskCanvas(QWidget):
 
 
 class CheckEditor(QDialog):
-    def __init__(self, plan, snapshot, image, parent=None, images=None, debug_context=None):
+    def __init__(self, plan, snapshot, image, parent=None, images=None, debug_context=None, geometry_changed=False):
         super().__init__(parent)
         self.setWindowTitle("Configurar CHECKS e segmentos")
         self.resize(1140, 720)
@@ -79,11 +81,17 @@ class CheckEditor(QDialog):
         self.debug_context = debug_context or {}
         self.fallback_image = image
         self._building = False
+        self.imported_recipe = False
         layout = QVBoxLayout(self)
         note = QLabel("Desenhe uma máscara dentro do núcleo de CADA segmento, inclusive os normalmente apagados. "
                       "Use uma placa correta e imóvel para calibrar. As máscaras são comuns a todos os CHECKS.")
         note.setWordWrap(True)
         layout.addWidget(note)
+        if geometry_changed:
+            warning = QLabel("RECEITA PRESERVADA — geometria diferente. Confira o alinhamento das máscaras antes de capturar referências.")
+            warning.setWordWrap(True)
+            warning.setStyleSheet("color:#fbbf24;font-weight:700")
+            layout.addWidget(warning)
         top = QHBoxLayout()
         self.selector = QComboBox()
         self.selector.currentIndexChanged.connect(self._switch_check)
@@ -144,6 +152,9 @@ class CheckEditor(QDialog):
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         bottom = QHBoxLayout()
+        recover = QPushButton("Recuperar receita pelo debug")
+        recover.clicked.connect(self._import_debug)
+        bottom.addWidget(recover)
         bottom.addStretch()
         cancel = QPushButton("Cancelar")
         cancel.clicked.connect(self.reject)
@@ -152,6 +163,26 @@ class CheckEditor(QDialog):
         bottom.addWidget(cancel)
         bottom.addWidget(save)
         layout.addLayout(bottom)
+        self._refresh_checks(0)
+
+    def _import_debug(self):
+        path,_ = QFileDialog.getOpenFileName(self,"Recuperar receita por debug","","Debug CHECKS (*.json *.txt);;Todos os arquivos (*)")
+        if not path:
+            return
+        try:
+            with open(path,encoding="utf-8-sig") as source:
+                plan = from_debug(json.load(source))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            QMessageBox.warning(self,"Recuperar receita",f"Arquivo inválido: {exc}")
+            return
+        if QMessageBox.question(self,"Recuperar receita",
+                f"Recuperar {len(plan['masks'])} máscaras e {len(plan['checks'])} CHECKS deste debug? "
+                "A configuração atual será substituída no editor. Ao salvar, o arquivo anterior terá backup. "
+                "Confira o alinhamento e recapture as fotos; o debug não inclui fotografias.") != QMessageBox.StandardButton.Yes:
+            return
+        self.plan = plan
+        self.images = {}
+        self.imported_recipe = True
         self._refresh_checks(0)
 
     def _current(self):

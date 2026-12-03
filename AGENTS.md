@@ -11,3 +11,5 @@ Preserve a proporção e o frame original para futuras análises. Não armazenar
 Adicione testes para mudanças de comportamento; reporte limites de validação física.
 
 CHECKS: todos os IDs devem ter estado esperado ON/OFF; não ignorar segmentos nem aprovar por maioria. Incerteza não é OK. Não inferir presença, energia ou fase exclusivamente de ausência de luz. Sem sincronização independente, NG requer confirmação supervisionada da fase. Não liberar produção por testes sintéticos.
+
+Persistência: máscaras, CHECKS, ordem, estados e estabilidade são receita permanente, nunca descartados por câmera, formato, resolução, foco, recorte ou rotação. Evidência óptica tem validade separada. Não apagar arquivos legados; backup antes de substituir a receita. Importação de debug não autoriza calibração.

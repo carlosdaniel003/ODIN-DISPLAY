@@ -7,14 +7,14 @@ import hashlib
 import json
 
 from PyQt6.QtCore import QStandardPaths
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
 from .preview import LivePreview
 from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .checks import new_plan
 from .check_editor import CheckEditor
-from .reference_store import ReferenceStore
+from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -111,6 +111,11 @@ class MainWindow(QMainWindow):
         self.check_button.clicked.connect(self._configure_checks)
         self.check_button.setEnabled(False)
         tools.addWidget(self.check_button)
+        self.restore_roi_button = QPushButton("Restaurar recorte CHECKS")
+        self.restore_roi_button.clicked.connect(self._restore_recipe_roi)
+        self.restore_roi_button.setEnabled(False)
+        tools.addWidget(self.restore_roi_button)
+        self._camera_buttons += (self.restore_roi_button,)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -235,7 +240,8 @@ class MainWindow(QMainWindow):
         self._roi_size = (width, height)
         if previous_size is not None and previous_size != self._roi_size:
             self.inspection.cancel()
-            self._reset_roi()
+            self.inspection.clear_result()
+            self._update_focus_target()
         self._format = self.camera.requested_format
         self._save_profile()
         for button in self._camera_buttons:
@@ -376,7 +382,7 @@ class MainWindow(QMainWindow):
             return
         self._format = key
         self._roi_size = None
-        self._reset_roi()
+        self.inspection.clear_result()
         self.camera.close()
         self._timeout.start()
         if not self.camera.open(device_id, key, self._focus, self._focus_target()):
@@ -419,33 +425,85 @@ class MainWindow(QMainWindow):
                 "roi": list(self.video.roi), "format": self.camera.requested_format,
                 "focus": self.camera.focus_context()}
 
-    def _reference_store(self, key):
+    def _recipe_store(self):
         root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
         if not root:
             raise OSError("Diretório local da aplicação indisponível.")
-        return ReferenceStore(Path(root) / "checks" / (key.split("/")[-1] + ".zip"))
+        return RecipeStore(Path(root))
 
-    def _load_check_data(self, include_images=False):
+    def _recipe_geometry(self):
+        return {"size": self._roi_size, "rotation": self.video.rotation,
+                "roi": list(self.video.roi), "format": self.camera.requested_format}
+
+    def _legacy_recipes(self, store):
+        keys = [k for k in self._settings.allKeys() if k.startswith("inspection/")]
+        return store.legacy_candidates({k:self._settings.value(k) for k in keys})
+
+    def _load_check_data(self, include_images=False, interactive=False):
         key = self._inspection_key()
         if not key:
-            return new_plan(), {}
-        plan, images = self._reference_store(key).load(include_images)
-        if plan is None:
-            # Migrate without deleting old QSettings or inventing historical photos.
-            raw = self._settings.value(key, "")
-            plan = json.loads(str(raw)) if raw else new_plan()
-        if not isinstance(plan,dict) or plan.get("version") != 1 or not isinstance(plan.get("masks"),list) or not isinstance(plan.get("checks"),list):
-            raise ValueError("Configuração inválida.")
-        return plan, images
+            raise ValueError("Aguarde a geometria da câmera.")
+        store = self._recipe_store()
+        plan,images,mismatch = store.load(key,include_images)
+        if plan is not None:
+            return plan,images,mismatch
+        candidates,errors = self._legacy_recipes(store)
+        if candidates:
+            signatures = {structure_signature(c[1]) for c in candidates}
+            if len(signatures) == 1:
+                chosen = next((c for c in candidates if c[0] == key),candidates[0])
+            elif not interactive:
+                raise ValueError("Há receitas antigas diferentes. Abra Configurar CHECKS para recuperar uma.")
+            else:
+                labels = [f"{i+1} | {len(c[1]['masks'])} máscaras | "
+                          + ", ".join(x["name"] for x in c[1]["checks"])
+                          + (" | geometria atual" if c[0] == key else " | outro perfil")
+                          for i,c in enumerate(candidates)]
+                label,ok = QInputDialog.getItem(self,"Recuperar configuração",
+                    "Escolha a receita anterior. Os outros arquivos serão preservados.",labels,0,False)
+                if not ok:
+                    return None,{},False
+                chosen = candidates[labels.index(label)]
+            store.migrate(chosen,key,self._recipe_geometry())
+            return store.load(key,include_images)
+        if errors:
+            raise ValueError("Arquivos anteriores ilegíveis; recuperação manual necessária.")
+        return new_plan(),{},False
 
     def _load_inspection_data(self):
-        return self._load_check_data(include_images=True)
+        plan,images,mismatch = self._load_check_data(include_images=True)
+        if mismatch:
+            raise ValueError("Geometria alterada. Abra Configurar CHECKS, confira o alinhamento e recapture referências.")
+        return plan,images
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
         if image is None or self._inspection_key() is None:
             return None
         return self.camera.frame_id, judgment_image(image,self.video.rotation,self.video.roi)
+
+    def _restore_recipe_roi(self):
+        if not self.camera.active_id or self.inspection.running:
+            return
+        try:
+            plan,_ = self._recipe_store().archive.load()
+            geometry = (plan or {}).get("recipe_geometry")
+            if not geometry:
+                QMessageBox.information(self,"Recorte CHECKS","Receita sem geometria histórica registrada. Confira o recorte manualmente.")
+                return
+            if QMessageBox.question(self,"Restaurar recorte",
+                    "Restaurar rotação e recorte normalizado da última receita salva?") != QMessageBox.StandardButton.Yes:
+                return
+            self.inspection.clear_result()
+            self._cancel_roi()
+            self.video.rotation = int(geometry["rotation"])
+            self.video.roi = normalize_roi(geometry["roi"])
+            self._update_focus_target()
+            self._save_profile()
+            self.video.update()
+            self.status.setText("Recorte da receita restaurado. Verifique o alinhamento físico.")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self,"Recorte CHECKS",f"Não foi possível restaurar: {exc}")
 
     def _configure_checks(self):
         if self.inspection.running:
@@ -459,17 +517,32 @@ class MainWindow(QMainWindow):
             value = self._inspection_snapshot() if key == self._inspection_key() else None
             return value[1] if value is not None else None
         try:
-            plan, images = self._load_check_data(include_images=True)
+            plan, images, mismatch = self._load_check_data(include_images=True,interactive=True)
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            QMessageBox.warning(self, "CHECKS", f"Falha ao carregar referências ({type(exc).__name__}). Dados preservados.")
+            QMessageBox.warning(self, "CHECKS", f"Falha ao carregar referências: {exc}. Dados preservados.")
             return
-        editor = CheckEditor(plan,snapshot,frame[1],self,images=images,debug_context=self._debug_context())
+        if plan is None:
+            return
+        if mismatch:
+            answer = QMessageBox.question(self,"Geometria diferente",
+                "A receita permanente foi recuperada. As máscaras e estados foram preservados. "
+                "Confira o alinhamento na prévia antes de recapturar as referências. "
+                "Se o recorte estiver diferente, feche e restaure o enquadramento primeiro. Abrir editor?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        editor = CheckEditor(plan,snapshot,frame[1],self,images=images,debug_context=self._debug_context(),geometry_changed=mismatch)
         if editor.exec() == editor.DialogCode.Accepted:
             if key != self._inspection_key():
                 QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
                 return
             try:
-                self._reference_store(key).save(editor.plan, editor.images)
+                if mismatch or editor.imported_recipe:
+                    answer = QMessageBox.question(self,"Confirmar alinhamento",
+                        "Confirma que as máscaras estão corretamente posicionadas sobre os segmentos no recorte atual? "
+                        "A receita anterior será mantida em backup.")
+                    if answer != QMessageBox.StandardButton.Yes:
+                        return
+                self._recipe_store().save(editor.plan, editor.images,key,self._recipe_geometry())
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 QMessageBox.warning(self, "CHECKS", f"Falha ao salvar ({type(exc).__name__}); configuração anterior preservada.")
                 return
@@ -481,21 +554,15 @@ class MainWindow(QMainWindow):
         if key is None:
             return
         try:
-            plan, images = self._load_check_data(include_images=True)
-            for m in plan["masks"]:
-                m["manual"] = {}
-            for c in plan["checks"]:
-                c["reference"] = {}
-                c.pop("reference_image", None)
-            plan.pop("board_off", None)
-            plan.pop("board_off_image", None)
-            if plan["masks"]:
-                self._reference_store(key).save(plan, images)
+            # Migrate first if necessary. Never erase permanent structure.
+            plan,_,mismatch = self._load_check_data(include_images=False)
+            if plan is not None and not mismatch and (plan["masks"] or plan["checks"]):
+                self._recipe_store().invalidate(key)
                 self.inspection.clear_result()
-                self.status.setText("Configurações de câmera revisadas; recalibre os CHECKS.")
-        except (OSError, ValueError, KeyError, TypeError):
+                self.status.setText("Foco/exposição alterados; máscaras e CHECKS preservados. Recalibre as referências.")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             self.inspection.set_available(False)
-            QMessageBox.warning(self, "CHECKS", "Falha ao invalidar calibração após ajuste de câmera. Não inicie inspeção; corrija o arquivo local.")
+            QMessageBox.warning(self, "CHECKS", f"Falha ao invalidar calibração: {exc}. Dados preservados. Não inicie inspeção.")
 
     def _inspection_lock(self, running):
         active = bool(self.camera.active_id) and not self.video.selecting
