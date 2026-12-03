@@ -90,3 +90,18 @@ class AlignmentTests(unittest.TestCase):
     def test_off_flat_never_guesses(self):
         flat=np.full_like(self.image,25)
         self.assertFalse(estimate_alignment(flat,flat,self.masks,off=True).accepted)
+
+
+    def test_contour_registration_reports_geometry_only(self):
+        image,_=self.transformed(dx=3,dy=-2)
+        a=estimate_alignment(self.image,image,self.masks)
+        self.assertTrue(a.accepted,a)
+        self.assertEqual(a.model,"rigid")
+        self.assertGreaterEqual(a.contour_inliers,3)
+        self.assertAlmostEqual(a.scale,1.)
+
+    def test_expected_state_does_not_change_alignment(self):
+        image,_=self.transformed(dx=3,dy=-2)
+        a=estimate_alignment(self.image,image,self.masks)
+        masks=[dict(m,expected_state="off") for m in self.masks]
+        self.assertEqual(a,estimate_alignment(self.image,image,masks))

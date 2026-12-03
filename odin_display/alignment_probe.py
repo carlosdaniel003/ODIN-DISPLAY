@@ -56,6 +56,32 @@ def compare_samples(reference,current,masks,alignment):
     return samples
 
 
+def photometry_summary(samples,states):
+    """Diagnostic only: group by declared states, never select transforms."""
+    groups={}
+    for mid,record in samples.items():
+        state=states.get(mid,"unknown")
+        record["expected_state"]=state
+        groups.setdefault(state,[]).append(record)
+    summary={}
+    for state,rows in groups.items():
+        # ON: lower quantile, OFF: upper quantile. Compare distance to
+        # reference, not a universal threshold or an OK/NG label.
+        index=0 if state=="on" else 1
+        refs=np.array([r["reference_q10_q90"][index] for r in rows])
+        before=np.array([r["before_q10_q90"][index] for r in rows])
+        after=np.array([r["after_q10_q90"][index] for r in rows])
+        eb,ea=np.abs(before-refs),np.abs(after-refs)
+        summary[state]={"count":len(rows),"quantile":"q10" if index==0 else "q90",
+                        "mean_reference":round(float(refs.mean()),2),
+                        "mean_before":round(float(before.mean()),2),"mean_after":round(float(after.mean()),2),
+                        "mean_abs_error_before":round(float(eb.mean()),2),
+                        "mean_abs_error_after":round(float(ea.mean()),2),
+                        "closer_to_reference":int((ea+1e-6<eb).sum()),
+                        "farther_from_reference":int((ea>eb+1e-6).sum())}
+    return summary
+
+
 def probe(recipe,image,check,output=None):
     plan,images=ReferenceStore(recipe).load(True)
     if plan is None:
@@ -63,11 +89,13 @@ def probe(recipe,image,check,output=None):
     check_structure(plan)
     if check.casefold()=="off":
         meta=plan.get("board_off_image")
+        states={m["id"]:"off" for m in plan["masks"]}
     else:
         selected=next((c for c in plan["checks"] if c["name"].casefold()==check.casefold()),None)
         if selected is None:
             raise ValueError("CHECK inexistente: "+check)
         meta=selected.get("reference_image")
+        states=selected["states"]
     data=images.get((meta or {}).get("sha256"))
     if not data:
         raise ValueError("Fotografia de referência não disponível para "+check)
@@ -76,11 +104,12 @@ def probe(recipe,image,check,output=None):
     started=time.perf_counter()
     result=estimate_alignment(reference,current,plan["masks"],off=check.casefold()=="off")
     elapsed=(time.perf_counter()-started)*1000
-    report={"schema":"odin-alignment-probe-v2","check":check,"accepted":result.accepted,
+    report={"schema":"odin-alignment-probe-v3","check":check,"accepted":result.accepted,
             "mask_count":len(plan["masks"]),"elapsed_ms":round(elapsed,2),
             **asdict(result),"diagnostic_only":True}
     if result.accepted:
         report["mask_samples"]=compare_samples(reference,current,plan["masks"],result)
+        report["photometry_summary"]=photometry_summary(report["mask_samples"],states)
     if result.accepted and output is not None:
         path=Path(output)
         if path.suffix.casefold()!=".png":
@@ -106,9 +135,17 @@ def main(argv=None):
     parser.add_argument("--image",type=Path,required=True,help="PNG/JPEG/WEBP do recorte original")
     parser.add_argument("--check",required=True,help="Nome do mesmo CHECK da foto atual, ou OFF")
     parser.add_argument("--output",type=Path,help="PNG novo: máscaras originais laranja, propostas verdes")
+    parser.add_argument("--report",type=Path,help="JSON completo novo; terminal exibe resumo compacto")
     args=parser.parse_args(argv)
     try:
+        if args.report is not None and (args.report.suffix.lower()!=".json" or args.report.exists()):
+            raise ValueError("Informe um caminho JSON novo para --report.")
         report=probe(args.recipe or default_recipe(),args.image,args.check,args.output)
+        if args.report is not None:
+            with args.report.open("x",encoding="utf-8") as handle:
+                json.dump(report,handle,ensure_ascii=False,indent=2,allow_nan=False)
+            report={k:v for k,v in report.items() if k!="mask_samples"}
+            report["report_saved"]=str(args.report)
     except (OSError,ValueError,KeyError,TypeError,cv2.error) as exc:
         print(json.dumps({"accepted":False,"error":str(exc)},ensure_ascii=False))
         return 2

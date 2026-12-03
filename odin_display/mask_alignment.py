@@ -1,9 +1,11 @@
-"""Experimental offline registration: one rigid transform, no verdicts."""
+"""Offline registration: one bounded global transform, no verdicts."""
 from dataclasses import dataclass
 import math
 
 import cv2
 import numpy as np
+
+from .alignment_consensus import apply as _apply, select_model, residuals
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,12 @@ class Alignment:
     angle_deg: float | None = None
     center_shift_px: float | None = None
     method: str = "segment_neighborhoods"
+    model: str | None = None
+    scale: float | None = None
+    regional_rms_px: float | None = None
+    contour_matches: int = 0
+    contour_inliers: int = 0
+    conflicting_matches: int = 0
 
     @property
     def accepted(self):
@@ -41,23 +49,7 @@ def _rect(mask, w, h):
             min(w,math.ceil((x+rw)*w-1e-8)),min(h,math.ceil((y+rh)*h-1e-8)))
 
 
-def _rigid(src,dst):
-    a,b=src.mean(axis=0),dst.mean(axis=0)
-    u,_,vt=np.linalg.svd((src-a).T@(dst-b))
-    rot=vt.T@u.T
-    if np.linalg.det(rot)<0:
-        vt[-1]*=-1
-        rot=vt.T@u.T
-    return np.column_stack((rot,b-rot@a))
-
-
-def _apply(matrix,points):
-    return points@matrix[:,:2].T+matrix[:,2]
-
-
 SEARCH_RADIUS = 18
-MAX_CENTER_SHIFT = 12.
-MAX_CORNER_SHIFT = 20.
 
 
 def _peak(scores, radius, threshold=.80, margin=.035):
@@ -103,11 +95,20 @@ def _local_match(ref,current,cx,cy,hx,hy,radius,min_texture,threshold,margin):
     return True,((cx,cy),(cx+dx,cy+dy))
 
 
-def _match(ref,current,rect,radius):
+def _match(ref,current,rect,radius,*,contour=False):
     x,y,x2,y2=rect
     cx,cy=(x+x2)//2,(y+y2)//2
     hx,hy=min(22,max(8,(x2-x)//2+5)),min(22,max(8,(y2-y)//2+5))
-    return _local_match(ref,current,cx,cy,hx,hy,radius,12.,.80,.035)
+    return _local_match(ref,current,cx,cy,hx,hy,radius,
+                        8. if contour else 12.,.78 if contour else .80,.035)
+
+
+def _contour_image(values):
+    """Gradient magnitude, not a binary expected-ON silhouette."""
+    blurred=cv2.GaussianBlur(values.astype(np.float32),(3,3),.65)
+    gx=cv2.Sobel(blurred,cv2.CV_32F,1,0,ksize=3)
+    gy=cv2.Sobel(blurred,cv2.CV_32F,0,1,ksize=3)
+    return cv2.magnitude(gx,gy)*.25
 
 
 def _physical_matches(ref,cur,rects):
@@ -168,9 +169,13 @@ def estimate_alignment(reference,current,masks,*,off=False):
     anchors=0
     ids,src,dst=[],[],[]
     rects=[]
+    contour_src,contour_dst=[],[]
+    conflicts=0
     seen=set()
     if not 5<=len(masks)<=64:
         return Alignment(None,"unsupported_mask_count")
+    if not off:
+        ref_edges,cur_edges=_contour_image(ref),_contour_image(cur)
     for m in masks:
         rect=_rect(m,w,h)
         rects.append(rect)
@@ -178,74 +183,59 @@ def estimate_alignment(reference,current,masks,*,off=False):
             raise ValueError("ID de máscara duplicado.")
         seen.add(m["id"])
         if not off:
-            usable,match=_match(ref,cur,rect,radius)
-            anchors+=usable
+            usable,raw=_match(ref,cur,rect,radius)
+            edge_usable,edge=_match(ref_edges,cur_edges,rect,radius,contour=True)
+            anchors+=usable or edge_usable
+            if edge is not None:
+                contour_src.append(edge[0]); contour_dst.append(edge[1])
+            if raw is not None and edge is not None:
+                if np.linalg.norm(np.asarray(raw[1])-edge[1])>1.8:
+                    conflicts+=1
+                    continue
+                match=(raw[0],tuple((np.asarray(raw[1])+edge[1])/2))
+            else:
+                match=raw if raw is not None else edge
             if match is not None:
                 ids.append(m["id"])
                 src.append(match[0]); dst.append(match[1])
-    method="off_physical" if off else "segment_neighborhoods"
+    method="off_physical" if off else "segment_and_contour"
     minimum=8 if off else 5
     if off:
         anchors,ids,src,dst=_physical_matches(ref,cur,rects)
-    def result(matrix,reason,*args):
-        return Alignment(matrix,reason,*args,method=method)
+    extra={"contour_matches":len(contour_src),"contour_inliers":0,"conflicting_matches":conflicts}
+    def result(matrix,reason,*args,**details):
+        return Alignment(matrix,reason,*args,method=method,**(extra|details))
     if len(ids)<minimum:
         return result(None,"insufficient_matches",anchors,len(ids))
     src,dst=np.asarray(src,dtype=float),np.asarray(dst,dtype=float)
-    # Bounded deterministic two-point consensus; do not fit scale or shear.
-    candidates=[]
-    seen_consensus=set()
-    for i in range(len(src)):
-        for j in range(i+1,len(src)):
-            if np.linalg.norm(src[i]-src[j])<25:
-                continue
-            matrix=_rigid(src[[i,j]],dst[[i,j]])
-            err=np.linalg.norm(_apply(matrix,src)-dst,axis=1)
-            good=err<=1.8
-            key=good.tobytes()
-            if int(good.sum())<minimum or key in seen_consensus:
-                continue
-            seen_consensus.add(key)
-            matrix=_rigid(src[good],dst[good])
-            err=np.linalg.norm(_apply(matrix,src)-dst,axis=1)
-            good=err<=1.8
-            if int(good.sum())>=minimum:
-                candidates.append((int(good.sum()),float(err[good].sum()),matrix,good))
-    if not candidates:
-        return result(None,"insufficient_distribution",anchors,len(ids))
-    candidates.sort(key=lambda c:(-c[0],c[1]))
-    n,_,matrix,good=candidates[0]
-    if n<minimum or n<.70*len(ids) or n<.50*anchors:
-        return result(None,"weak_consensus",anchors,len(ids))
-    # Reject competing, spatially distinct consensus (repeated digits).
-    center=np.array([[w/2,h/2]])
-    corners=np.array([[0,0],[w-1,0],[0,h-1],[w-1,h-1]],dtype=float)
-    for count,_,alternative,_ in candidates[1:]:
-        if count<n-1:
-            break
-        if np.max(np.linalg.norm(_apply(matrix,src)-_apply(alternative,src),axis=1))>4:
-            return result(None,"ambiguous_consensus",anchors,len(ids))
-    matrix=_rigid(src[good],dst[good])
-    err=np.linalg.norm(_apply(matrix,src)-dst,axis=1)
-    good=err<=1.8
-    n=int(good.sum())
-    if n<minimum or n<.70*len(ids) or n<.50*anchors:
-        return result(None,"weak_consensus",anchors,len(ids))
-    points=src[good]
-    if np.ptp(points[:,0])<max(25,.12*w) or np.ptp(points[:,1])<max(12,.10*h):
-        return result(None,"insufficient_distribution",anchors,len(ids))
+    centers=np.asarray([((l+r-1)/2,(t+b-1)/2) for l,t,r,b in rects])
+    matrix,good,reason,info=select_model(src,dst,ref.shape,minimum,anchors,centers,allow_scale=not off)
+    if matrix is None:
+        return result(None,reason,anchors,len(ids),**info)
+    err=residuals(matrix,src,dst)
     angle=math.degrees(math.atan2(matrix[1,0],matrix[0,0]))
+    center=np.array([[w/2,h/2]])
     shift=float(np.linalg.norm(_apply(matrix,center)-center))
     rms=float(np.sqrt(np.mean(err[good]**2)))
     matched=tuple(mid for mid,ok in zip(ids,good) if ok)
-    if abs(angle)>2 or shift>MAX_CENTER_SHIFT or np.max(np.linalg.norm(_apply(matrix,corners)-corners,axis=1))>MAX_CORNER_SHIFT or rms>1.3:
-        return result(None,"outside_limits",anchors,len(ids),matched,rms,angle,shift)
+    if not off:
+        if len(contour_src)<3:
+            return result(None,"insufficient_contour_evidence",anchors,len(ids),matched,rms,angle,shift,**info)
+        edge_src=np.asarray(contour_src,dtype=float)
+        edge_dst=np.asarray(contour_dst,dtype=float)
+        edge_good=residuals(matrix,edge_src,edge_dst)<=2.
+        count=int(edge_good.sum())
+        extra["contour_inliers"]=count
+        if (count<3 or count<.70*len(edge_src)
+                or np.ptp(edge_src[edge_good,0])<max(40,.10*w)
+                or np.ptp(edge_src[edge_good,1])<10):
+            return result(None,"contour_conflict",anchors,len(ids),matched,rms,angle,shift,**info)
     # Every mask must remain wholly within the original crop.
     for l,t,r,b in rects:
         mapped=_apply(matrix,np.array([[l,t],[r-1,t],[l,b-1],[r-1,b-1]]))
         if (mapped<0).any() or (mapped[:,0]>w-1).any() or (mapped[:,1]>h-1).any():
-            return result(None,"mask_outside_crop",anchors,len(ids),matched,rms,angle,shift)
-    return result(tuple(tuple(float(v) for v in row) for row in matrix),"accepted",anchors,len(ids),matched,rms,angle,shift)
+            return result(None,"mask_outside_crop",anchors,len(ids),matched,rms,angle,shift,**info)
+    return result(tuple(tuple(float(v) for v in row) for row in matrix),"accepted",anchors,len(ids),matched,rms,angle,shift,**info)
 
 
 def mask_polygons(masks,shape,alignment):
