@@ -66,6 +66,17 @@ def structure_signature(plan):
     return hashlib.sha256(json.dumps(p,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
+def debug_geometry(data):
+    """Validate the historical oriented crop before allowing restoration."""
+    if not isinstance(data,dict) or data.get("schema") != "odin-display-check-debug-v1":
+        raise ValueError("Debug CHECKS incompatível.")
+    context = data.get("context",{})
+    rotation,roi = context.get("rotation"),context.get("roi")
+    if rotation not in (0,90,180,270) or not valid_rect(roi):
+        raise ValueError("Debug sem rotação/recorte válidos.")
+    return {"rotation":rotation,"roi":list(roi)}
+
+
 def from_debug(data):
     """Recover structure only, never treat diagnostic statistics as calibration."""
     if not isinstance(data,dict) or data.get("schema") != "odin-display-check-debug-v1":
@@ -111,9 +122,14 @@ class RecipeStore:
         self.archive.save(p,images)
 
     def invalidate(self, key):
-        plan,images = self.archive.load(True)
-        if plan is not None and plan.get("recipe_geometry_key") == key:
-            self.save(without_calibration(plan),{},key,plan.get("recipe_geometry"))
+        plan,_ = self.archive.load()
+        if plan is None:
+            return
+        # Invalidate even when the current geometry differs. A later return
+        # to the old geometry must not reactivate pre-adjustment evidence.
+        cleared = without_calibration(plan)
+        if cleared != plan:
+            self.save(cleared,{},plan.get("recipe_geometry_key"),plan.get("recipe_geometry"))
 
     def legacy_candidates(self, settings_plans):
         """Return nonempty plans, archive preferred over same-key QSettings."""

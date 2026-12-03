@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from odin_display.checks import new_plan
-from odin_display.recipe_store import RecipeStore, from_debug, structure_signature
+from odin_display.recipe_store import RecipeStore, from_debug, structure_signature, debug_geometry
 from odin_display.reference_store import ReferenceStore
 
 
@@ -73,3 +73,19 @@ class RecipeStoreTests(unittest.TestCase):
             self.assertFalse(errors)
             s.migrate(candidates[0],"inspection/abc",{})
             self.assertFalse(s.load("inspection/abc")[2])
+
+
+    def test_focus_adjustment_in_other_geometry_cannot_reactivate_old_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s=RecipeStore(tmp)
+            s.save(recipe(),{},"old")
+            s.invalidate("new")
+            self.assertEqual(s.load("old")[0]["masks"][0]["manual"],{})
+            self.assertTrue(s.load("new")[2])
+
+    def test_debug_geometry_recovery(self):
+        d={"schema":"odin-display-check-debug-v1","context":{"rotation":180,"roi":[.1,.2,.5,.6]}}
+        self.assertEqual(debug_geometry(d),{"rotation":180,"roi":[.1,.2,.5,.6]})
+        d["context"]["rotation"]=45
+        with self.assertRaises(ValueError):
+            debug_geometry(d)

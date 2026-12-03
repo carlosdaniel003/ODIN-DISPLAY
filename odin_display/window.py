@@ -14,7 +14,7 @@ from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .checks import new_plan
 from .check_editor import CheckEditor
-from .recipe_store import RecipeStore, structure_signature
+from .recipe_store import RecipeStore, structure_signature, debug_geometry
 from .inspection_panel import InspectionPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -489,8 +489,11 @@ class MainWindow(QMainWindow):
             plan,_ = self._recipe_store().archive.load()
             geometry = (plan or {}).get("recipe_geometry")
             if not geometry:
-                QMessageBox.information(self,"Recorte CHECKS","Receita sem geometria histórica registrada. Confira o recorte manualmente.")
-                return
+                path,_ = QFileDialog.getOpenFileName(self,"Restaurar recorte a partir do debug","","Debug CHECKS (*.json *.txt);;Todos os arquivos (*)")
+                if not path:
+                    return
+                with open(path,encoding="utf-8-sig") as source:
+                    geometry = debug_geometry(json.load(source))
             if QMessageBox.question(self,"Restaurar recorte",
                     "Restaurar rotação e recorte normalizado da última receita salva?") != QMessageBox.StandardButton.Yes:
                 return
@@ -519,11 +522,18 @@ class MainWindow(QMainWindow):
         try:
             plan, images, mismatch = self._load_check_data(include_images=True,interactive=True)
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            QMessageBox.warning(self, "CHECKS", f"Falha ao carregar referências: {exc}. Dados preservados.")
-            return
+            answer = QMessageBox.question(self,"Recuperação de CHECKS",
+                f"Não foi possível carregar a receita: {exc}. Os arquivos existentes estão preservados. "
+                "Deseja abrir um editor de recuperação para importar um debug anterior?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            plan,images,mismatch = new_plan(),{},True
+            recovering = True
+        else:
+            recovering = False
         if plan is None:
             return
-        if mismatch:
+        if mismatch and not recovering:
             answer = QMessageBox.question(self,"Geometria diferente",
                 "A receita permanente foi recuperada. As máscaras e estados foram preservados. "
                 "Confira o alinhamento na prévia antes de recapturar as referências. "
@@ -532,6 +542,9 @@ class MainWindow(QMainWindow):
                 return
         editor = CheckEditor(plan,snapshot,frame[1],self,images=images,debug_context=self._debug_context(),geometry_changed=mismatch)
         if editor.exec() == editor.DialogCode.Accepted:
+            if recovering and not editor.imported_recipe:
+                QMessageBox.warning(self,"Recuperação","Importe um debug válido antes de substituir uma receita ilegível. Arquivos preservados.")
+                return
             if key != self._inspection_key():
                 QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
                 return
@@ -556,7 +569,7 @@ class MainWindow(QMainWindow):
         try:
             # Migrate first if necessary. Never erase permanent structure.
             plan,_,mismatch = self._load_check_data(include_images=False)
-            if plan is not None and not mismatch and (plan["masks"] or plan["checks"]):
+            if plan is not None and (plan["masks"] or plan["checks"]):
                 self._recipe_store().invalidate(key)
                 self.inspection.clear_result()
                 self.status.setText("Foco/exposição alterados; máscaras e CHECKS preservados. Recalibre as referências.")
