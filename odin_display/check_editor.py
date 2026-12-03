@@ -2,71 +2,20 @@
 from datetime import datetime, timezone
 import json
 
-from PyQt6.QtCore import QByteArray, QBuffer, QIODevice, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QPainter, QPen
+from PyQt6.QtCore import QByteArray, QBuffer, QIODevice
+from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
-    QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QHeaderView, QAbstractItemView, QFileDialog,
+    QPushButton, QSpinBox, QVBoxLayout, QFileDialog,
 )
 
-from .checks import ON, OFF, calibration_details, overlap, validate, valid_sample
+from .checks import ON, OFF, calibration_details, validate, valid_sample
 from .reference_store import image_key, referenced_images
 from .recipe_store import from_debug, clean_empty_recipe, remove_check
 from .check_debug import build_debug, show_debug
 from .segment_reader import read_segments, prepare_hybrid
-from .view_geometry import fit_rect, selection_roi
-
-
-class MaskCanvas(QWidget):
-    added = pyqtSignal(object)
-
-    def __init__(self, image, parent=None):
-        super().__init__(parent)
-        self.image = image
-        self.masks = []
-        self.selected = None
-        self.start = self.end = None
-        self.fitted = QRectF()
-        self.setMinimumSize(320, 220)
-        self.setCursor(Qt.CursorShape.CrossCursor)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#020617"))
-        self.fitted = fit_rect(self.image.size(), QRectF(self.rect()))
-        p.drawImage(self.fitted, self.image)
-        for mask in self.masks:
-            x,y,w,h = mask["roi"]
-            r = QRectF(self.fitted.x()+x*self.fitted.width(),
-                       self.fitted.y()+y*self.fitted.height(),
-                       w*self.fitted.width(), h*self.fitted.height())
-            color = QColor("#fbbf24" if mask["id"] == self.selected else "#22d3ee")
-            p.setPen(QPen(color, 2))
-            p.drawRect(r)
-            p.drawText(QPointF(r.x(), max(12., r.y()-3)), mask["id"])
-        if self.start is not None and self.end is not None:
-            p.setPen(QPen(QColor("#fbbf24"), 2))
-            p.drawRect(QRectF(self.start, self.end).normalized().intersected(self.fitted))
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.fitted.contains(event.position()):
-            self.start = self.end = event.position()
-            self.update()
-
-    def mouseMoveEvent(self, event):
-        if self.start is not None:
-            self.end = event.position()
-            self.update()
-
-    def mouseReleaseEvent(self, event):
-        if self.start is None or event.button() != Qt.MouseButton.LeftButton:
-            return
-        roi = selection_roi(QRectF(self.start, event.position()), self.fitted, self.image.size())
-        self.start = self.end = None
-        if roi is not None:
-            self.added.emit(roi)
-        self.update()
+from .mask_canvas import MaskCanvas
+from .mask_edit import add_mask, delete_mask, find_mask, move_mask, toggle_state
 
 
 class CheckEditor(QDialog):
@@ -82,8 +31,9 @@ class CheckEditor(QDialog):
         self._building = False
         self.imported_recipe = False
         layout = QVBoxLayout(self)
-        note = QLabel("Crie um CHECK antes de desenhar máscaras dentro do núcleo de CADA segmento. "
-                      "Use uma placa correta e imóvel para calibrar. As máscaras são comuns a todos os CHECKS.")
+        note = QLabel("Clique na máscara para alternar ACESO/APAGADO. Arraste uma máscara para mover; "
+                      "arraste uma área vazia para criar. Botão direito seleciona sem alterar o estado; Delete exclui. "
+                      "Geometria compartilhada entre TODOS os CHECKS.")
         note.setWordWrap(True)
         layout.addWidget(note)
         if geometry_changed:
@@ -113,19 +63,25 @@ class CheckEditor(QDialog):
         self.reference_label = QLabel()
         self.reference_label.setWordWrap(True)
         layout.addWidget(self.reference_label)
-        middle = QHBoxLayout()
         self.canvas = MaskCanvas(image)
         self.canvas.added.connect(self._add_mask)
-        middle.addWidget(self.canvas, 3)
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Segmento", "Estado esperado", "Calibração"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.itemSelectionChanged.connect(self._select_mask)
-        middle.addWidget(self.table, 2)
-        layout.addLayout(middle, 1)
+        self.canvas.toggled.connect(self._toggle_mask)
+        self.canvas.selection_changed.connect(self._select_mask)
+        self.canvas.moved.connect(self._move_mask)
+        self.canvas.delete_requested.connect(self._delete_mask)
+        layout.addWidget(self.canvas,1)
+        status_row = QHBoxLayout()
+        for text,color in (("ACESO","#22c55e"),("APAGADO","#ef4444"),("NÃO DEFINIDO","#fbbf24")):
+            label = QLabel(text)
+            label.setStyleSheet(f"color:{color};font-weight:700")
+            status_row.addWidget(label)
+        status_row.addStretch()
+        self.counts = QLabel()
+        status_row.addWidget(self.counts)
+        layout.addLayout(status_row)
+        self.selected_label = QLabel("Nenhuma máscara selecionada.")
+        self.selected_label.setWordWrap(True)
+        layout.addWidget(self.selected_label)
         actions = QHBoxLayout()
         for label, fn in (("Ver imagem ao vivo", self._refresh_image),
                           ("Ver referência salva", self._show_reference),
@@ -198,7 +154,8 @@ class CheckEditor(QDialog):
         self._switch_check()
 
     def _switch_check(self, *_):
-        self._refresh_table()
+        self.canvas.cancel_gesture()
+        self._refresh_masks()
         self._show_reference()
 
     def _add_check(self):
@@ -239,7 +196,7 @@ class CheckEditor(QDialog):
         self.plan = remove_check(self.plan, i)
         keys = referenced_images(self.plan)
         self.images = {key:data for key,data in self.images.items() if key in keys}
-        self.canvas.start = self.canvas.end = None
+        self.canvas.cancel_gesture()
         self._refresh_checks(i)
 
     def _set_stable(self, ms):
@@ -249,36 +206,51 @@ class CheckEditor(QDialog):
     def _add_mask(self, roi):
         if self._current() is None:
             return
-        if any(overlap(m["roi"], roi) for m in self.plan["masks"]):
-            QMessageBox.warning(self, "Máscara", "As máscaras não podem se sobrepor.")
+        try:
+            mid = add_mask(self.plan,roi)
+        except ValueError as exc:
+            QMessageBox.warning(self,"Máscara",str(exc))
             return
-        n = self.plan["next_mask"]
-        self.plan["next_mask"] = n+1
-        self.plan["masks"].append({"id": f"MASK_{n:03d}", "roi": list(roi), "manual": {}})
-        self._refresh_table(len(self.plan["masks"])-1, select_row=True)
+        self.canvas.selected = mid
+        self._refresh_masks()
 
     def _selected_mask(self):
-        i = self.table.currentRow()
-        return self.plan["masks"][i] if 0 <= i < len(self.plan["masks"]) else None
+        return find_mask(self.plan,self.canvas.selected)
 
-    def _select_mask(self):
-        m = self._selected_mask()
-        self.canvas.selected = m["id"] if m else None
-        self.canvas.update()
+    def _select_mask(self, mid):
+        self.canvas.selected = mid
+        self._update_selected()
+
+    def _toggle_mask(self, mid):
+        if self._current() is None:
+            return
+        toggle_state(self.plan,self.selector.currentIndex(),mid)
+        self.canvas.selected = mid
+        self._refresh_masks()
+
+    def _move_mask(self, mid, roi):
+        if self._current() is None:
+            return
+        try:
+            changed = move_mask(self.plan,mid,roi)
+        except ValueError as exc:
+            QMessageBox.warning(self,"Mover máscara",str(exc))
+            self.canvas.update()
+            return
+        if changed:
+            self.canvas.selected = mid
+            self._refresh_masks()
 
     def _delete_mask(self):
         m = self._selected_mask()
-        if m is None or QMessageBox.question(self, "Excluir", "Excluir a máscara de TODOS os CHECKS e calibrações?") != QMessageBox.StandardButton.Yes:
+        if m is None or QMessageBox.question(self,"Excluir máscara",
+                f"Excluir {m['id']} de TODOS os CHECKS e calibrações?") != QMessageBox.StandardButton.Yes:
             return
-        mid = m["id"]
-        self.plan["masks"].remove(m)
-        self.plan.get("board_off", {}).pop(mid, None)
-        for c in self.plan["checks"]:
-            c["states"].pop(mid, None)
-            c["reference"].pop(mid, None)
-        self._refresh_table()
+        delete_mask(self.plan,m["id"])
+        self.canvas.selected = None
+        self._refresh_masks()
 
-    def _refresh_table(self, row=-1, select_row=False):
+    def _refresh_masks(self):
         self._building = True
         self._hybrid = prepare_hybrid(self.plan,self.images)
         c = self._current()
@@ -286,43 +258,29 @@ class CheckEditor(QDialog):
         self.capture_button.setText(f"Capturar referência {c['name']}" if c else "Capturar referência CHECK")
         self.stable.setEnabled(c is not None)
         self.stable.setValue(c.get("stable_ms",300) if c else 300)
-        self.table.setRowCount(len(self.plan["masks"]))
-        for i,m in enumerate(self.plan["masks"]):
-            mid = m["id"]
-            self.table.setItem(i,0,QTableWidgetItem(mid))
-            combo = QComboBox()
-            for label,value in (("Não definido",""),("ACESO",ON),("APAGADO",OFF)):
-                combo.addItem(label,value)
-            combo.setEnabled(c is not None)
-            combo.setCurrentIndex(max(0,combo.findData(c["states"].get(mid,"") if c else "")))
-            combo.currentIndexChanged.connect(lambda _, box=combo, mask_id=mid: self._set_state(mask_id,box.currentData()))
-            self.table.setCellWidget(i,1,combo)
-            self.table.setItem(i,2,QTableWidgetItem(self._calibration_label(m)))
         self.canvas.masks = self.plan["masks"]
+        self.canvas.states = c["states"] if c else {}
+        if self._selected_mask() is None:
+            self.canvas.selected = None
         self.canvas.setEnabled(c is not None)
+        self.canvas.update()
         self._building = False
-        if select_row and row >= 0:
-            self.table.selectRow(row)
-        self._select_mask()
+        self._update_selected()
         self._summary()
         self._update_reference_label()
 
-    def _set_state(self, mid, value):
-        if self._building or self._current() is None:
+    def _update_selected(self):
+        states = self.canvas.states
+        masks = self.plan["masks"]
+        on = sum(states.get(m["id"]) == ON for m in masks)
+        off = sum(states.get(m["id"]) == OFF for m in masks)
+        self.counts.setText(f"{len(masks)} máscaras | {on} acesas | {off} apagadas | {len(masks)-on-off} pendentes")
+        m = self._selected_mask()
+        if m is None:
+            self.selected_label.setText("Nenhuma máscara selecionada. Botão direito seleciona sem alternar.")
             return
-        c = self._current()
-        if c["states"].get(mid) == value:
-            return
-        if value:
-            c["states"][mid] = value
-        else:
-            c["states"].pop(mid,None)
-        c["reference"].pop(mid,None)
-        self._hybrid = prepare_hybrid(self.plan,self.images)
-        for i,m in enumerate(self.plan["masks"]):
-            self.table.setItem(i,2,QTableWidgetItem(self._calibration_label(m)))
-        self._summary()
-        self._update_reference_label()
+        state = {ON:"ACESO",OFF:"APAGADO"}.get(states.get(m["id"]),"NÃO DEFINIDO")
+        self.selected_label.setText(f"{m['id']} | {state} | Calibração: {self._calibration_label(m)}")
 
     def _calibration_label(self, mask):
         model = self._hybrid.get(mask["id"])
@@ -341,6 +299,7 @@ class CheckEditor(QDialog):
                              f"Rascunho — {len(errors)} pendências. " + " | ".join(errors[:4]))
 
     def _set_image(self, image, mode):
+        self.canvas.cancel_gesture()
         self.canvas.image = image
         self._image_mode = mode
         self.canvas.update()
@@ -449,7 +408,7 @@ class CheckEditor(QDialog):
             self.plan["board_off"] = measured
             self.plan["board_off_image"] = meta
             self._set_image(image, "board_off")
-        self._refresh_table()
+        self._refresh_masks()
 
     def _capture_check(self):
         self._capture_all("check")
@@ -471,7 +430,7 @@ class CheckEditor(QDialog):
         sample = read_segments(image,[m])[m["id"]]
         if valid_sample(sample):
             m["manual"][state] = sample
-            self._refresh_table()
+            self._refresh_masks()
             self._show_reference()
         else:
             QMessageBox.warning(self,"Referência","Máscara inválida.")
