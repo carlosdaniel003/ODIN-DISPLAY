@@ -30,7 +30,7 @@ class FixtureDialog(QDialog):
         note=QLabel("RECORTE ATUAL DA CÂMERA — utilizado automaticamente. "
                     "Não é necessário desenhar outra região. As máscaras dos segmentos são excluídas "
                     "da análise de presença, e apenas detalhes físicos estáveis são utilizados. "
-                    "Capture as três condições abaixo.")
+                    "Capture as três condições abaixo, salve e depois marque Ciclo automático na tela principal.")
         note.setWordWrap(True)
         layout.addWidget(note)
         refresh=QPushButton("Atualizar imagem")
@@ -50,7 +50,7 @@ class FixtureDialog(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         row=QHBoxLayout()
-        self.save=QPushButton("Salvar e ativar ciclo automático")
+        self.save=QPushButton("Salvar configuração do suporte")
         self.save.clicked.connect(self.accept)
         cancel=QPushButton("Cancelar")
         cancel.clicked.connect(self.reject)

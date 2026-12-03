@@ -551,13 +551,15 @@ class MainWindow(QMainWindow):
         return None
 
     def _load_fixture(self):
+        error=""
         try:
             config=presence_config(self._fixture_config(),self._fixture_masks())
             model=FixtureModel(config)
-        except (OSError,ValueError,TypeError,KeyError):
+        except (OSError,ValueError,TypeError,KeyError) as exc:
             model=None
+            error=str(exc)
         enabled=self._settings.value("fixture/enabled",False,type=bool)
-        self.inspection.configure_fixture(model,self._inspection_key(),self._inspection_snapshot,enabled)
+        self.inspection.configure_fixture(model,self._inspection_key(),self._inspection_snapshot,enabled,error=error)
 
     def _configure_fixture(self):
         if self.inspection.busy:
@@ -583,11 +585,13 @@ class MainWindow(QMainWindow):
             return
         model=FixtureModel(dialog.config)
         self._settings.setValue("fixture/calibration",json.dumps({"geometry":key,"config":dialog.config}))
+        self._settings.setValue("fixture/enabled",False)
         self._settings.sync()
         if self._settings.status() != QSettings.Status.NoError:
             QMessageBox.warning(self,"Suporte","Não foi possível persistir a calibração. Ciclo não ativado.")
             return
-        self.inspection.configure_fixture(model,key,self._inspection_snapshot,True)
+        self.inspection.configure_fixture(model,key,self._inspection_snapshot,False)
+        self.status.setText("SUPORTE CONFIGURADO — marque Ciclo automático.")
 
     def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
