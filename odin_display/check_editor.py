@@ -1,5 +1,4 @@
 """Local, explicit configuration of mask geometry, expectations and references."""
-from copy import deepcopy
 from datetime import datetime, timezone
 import json
 
@@ -12,8 +11,8 @@ from PyQt6.QtWidgets import (
 )
 
 from .checks import ON, OFF, calibration_details, overlap, validate, valid_sample
-from .reference_store import image_key
-from .recipe_store import from_debug
+from .reference_store import image_key, referenced_images
+from .recipe_store import from_debug, clean_empty_recipe, remove_check
 from .check_debug import build_debug, show_debug
 from .segment_reader import read_segments, prepare_hybrid
 from .view_geometry import fit_rect, selection_roi
@@ -75,15 +74,15 @@ class CheckEditor(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Configurar CHECKS e segmentos")
         self.resize(1140, 720)
-        self.plan = deepcopy(plan)
+        self.plan = clean_empty_recipe(plan)
         self.snapshot = snapshot
-        self.images = dict(images or {})
+        self.images = {key:data for key,data in (images or {}).items() if key in referenced_images(self.plan)}
         self.debug_context = debug_context or {}
         self.fallback_image = image
         self._building = False
         self.imported_recipe = False
         layout = QVBoxLayout(self)
-        note = QLabel("Desenhe uma máscara dentro do núcleo de CADA segmento, inclusive os normalmente apagados. "
+        note = QLabel("Crie um CHECK antes de desenhar máscaras dentro do núcleo de CADA segmento. "
                       "Use uma placa correta e imóvel para calibrar. As máscaras são comuns a todos os CHECKS.")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -229,15 +228,27 @@ class CheckEditor(QDialog):
 
     def _delete_check(self):
         i = self.selector.currentIndex()
-        if i >= 0 and QMessageBox.question(self, "Excluir", "Excluir este CHECK e suas referências?") == QMessageBox.StandardButton.Yes:
-            del self.plan["checks"][i]
-            self._refresh_checks(i)
+        if i < 0:
+            return
+        last = len(self.plan["checks"]) == 1
+        message = ("Excluir o último CHECK? Todas as máscaras, estados e referências da receita serão limpos. "
+                   "Ao salvar, a receita anterior ficará somente no backup."
+                   if last else "Excluir este CHECK e suas referências? As máscaras dos demais CHECKS serão mantidas.")
+        if QMessageBox.question(self, "Excluir CHECK", message) != QMessageBox.StandardButton.Yes:
+            return
+        self.plan = remove_check(self.plan, i)
+        keys = referenced_images(self.plan)
+        self.images = {key:data for key,data in self.images.items() if key in keys}
+        self.canvas.start = self.canvas.end = None
+        self._refresh_checks(i)
 
     def _set_stable(self, ms):
         if not self._building and self._current():
             self._current()["stable_ms"] = ms
 
     def _add_mask(self, roi):
+        if self._current() is None:
+            return
         if any(overlap(m["roi"], roi) for m in self.plan["masks"]):
             QMessageBox.warning(self, "Máscara", "As máscaras não podem se sobrepor.")
             return
@@ -288,6 +299,7 @@ class CheckEditor(QDialog):
             self.table.setCellWidget(i,1,combo)
             self.table.setItem(i,2,QTableWidgetItem(self._calibration_label(m)))
         self.canvas.masks = self.plan["masks"]
+        self.canvas.setEnabled(c is not None)
         self._building = False
         if select_row and row >= 0:
             self.table.selectRow(row)
@@ -321,6 +333,9 @@ class CheckEditor(QDialog):
         return "Híbrido experimental"
 
     def _summary(self):
+        if not self.plan["checks"]:
+            self.summary.setText("Nenhum CHECK cadastrado. Adicione o primeiro CHECK para criar novas máscaras.")
+            return
         errors = validate(self.plan,self._hybrid)
         self.summary.setText(("Configuração pronta para teste supervisionado." if self._hybrid else "Configuração pronta para iniciar.") if not errors else
                              f"Rascunho — {len(errors)} pendências. " + " | ".join(errors[:4]))

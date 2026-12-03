@@ -14,7 +14,7 @@ from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .checks import new_plan
 from .check_editor import CheckEditor
-from .recipe_store import RecipeStore, structure_signature, debug_geometry
+from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -111,11 +111,6 @@ class MainWindow(QMainWindow):
         self.check_button.clicked.connect(self._configure_checks)
         self.check_button.setEnabled(False)
         tools.addWidget(self.check_button)
-        self.restore_roi_button = QPushButton("Restaurar recorte CHECKS")
-        self.restore_roi_button.clicked.connect(self._restore_recipe_roi)
-        self.restore_roi_button.setEnabled(False)
-        tools.addWidget(self.restore_roi_button)
-        self._camera_buttons += (self.restore_roi_button,)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -481,32 +476,6 @@ class MainWindow(QMainWindow):
         if image is None or self._inspection_key() is None:
             return None
         return self.camera.frame_id, judgment_image(image,self.video.rotation,self.video.roi)
-
-    def _restore_recipe_roi(self):
-        if not self.camera.active_id or self.inspection.running:
-            return
-        try:
-            plan,_ = self._recipe_store().archive.load()
-            geometry = (plan or {}).get("recipe_geometry")
-            if not geometry:
-                path,_ = QFileDialog.getOpenFileName(self,"Restaurar recorte a partir do debug","","Debug CHECKS (*.json *.txt);;Todos os arquivos (*)")
-                if not path:
-                    return
-                with open(path,encoding="utf-8-sig") as source:
-                    geometry = debug_geometry(json.load(source))
-            if QMessageBox.question(self,"Restaurar recorte",
-                    "Restaurar rotação e recorte normalizado da última receita salva?") != QMessageBox.StandardButton.Yes:
-                return
-            self.inspection.clear_result()
-            self._cancel_roi()
-            self.video.rotation = int(geometry["rotation"])
-            self.video.roi = normalize_roi(geometry["roi"])
-            self._update_focus_target()
-            self._save_profile()
-            self.video.update()
-            self.status.setText("Recorte da receita restaurado. Verifique o alinhamento físico.")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            QMessageBox.warning(self,"Recorte CHECKS",f"Não foi possível restaurar: {exc}")
 
     def _configure_checks(self):
         if self.inspection.running:

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from odin_display.checks import new_plan
-from odin_display.recipe_store import RecipeStore, from_debug, structure_signature, debug_geometry
+from odin_display.recipe_store import RecipeStore, from_debug, structure_signature, remove_check, clean_empty_recipe
 from odin_display.reference_store import ReferenceStore
 
 
@@ -83,9 +83,36 @@ class RecipeStoreTests(unittest.TestCase):
             self.assertEqual(s.load("old")[0]["masks"][0]["manual"],{})
             self.assertTrue(s.load("new")[2])
 
-    def test_debug_geometry_recovery(self):
-        d={"schema":"odin-display-check-debug-v1","context":{"rotation":180,"roi":[.1,.2,.5,.6]}}
-        self.assertEqual(debug_geometry(d),{"rotation":180,"roi":[.1,.2,.5,.6]})
-        d["context"]["rotation"]=45
-        with self.assertRaises(ValueError):
-            debug_geometry(d)
+    def test_last_check_removes_all_masks_evidence_and_counter(self):
+        p = recipe()
+        p["board_off"] = {"MASK_001":[0,10]}
+        p["board_off_image"] = {"sha256":"a"*64}
+        self.assertEqual(remove_check(p,0),new_plan())
+        self.assertEqual(len(p["masks"]),1)
+
+    def test_deleting_one_of_two_checks_preserves_shared_masks(self):
+        p = recipe()
+        p["checks"].append({"name":"BLUE","states":{"MASK_001":"off"},"stable_ms":300,"reference":{}})
+        remaining = remove_check(p,0)
+        self.assertEqual(remaining["masks"],p["masks"])
+        self.assertEqual(remaining["next_mask"],2)
+        self.assertEqual([c["name"] for c in remaining["checks"]],["BLUE"])
+
+    def test_preexisting_orphan_masks_are_not_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = RecipeStore(tmp)
+            p = recipe()
+            p["checks"] = []
+            s.archive.save(p,{})
+            self.assertEqual(s.load("new",True),(new_plan(),{},False))
+            self.assertEqual(clean_empty_recipe(p),new_plan())
+
+    def test_saved_empty_recipe_does_not_recover_legacy_masks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = RecipeStore(tmp)
+            ReferenceStore(Path(tmp)/"checks"/"old.zip").save(recipe(),{})
+            s.save(recipe(),{},"old")
+            s.save(remove_check(recipe(),0),{},"old")
+            self.assertEqual(s.load("different",True),(new_plan(),{},False))
+            self.assertEqual(len(list(s.backups.glob("*.zip"))),1)
+            self.assertTrue((Path(tmp)/"checks"/"old.zip").exists())

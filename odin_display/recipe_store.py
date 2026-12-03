@@ -66,15 +66,19 @@ def structure_signature(plan):
     return hashlib.sha256(json.dumps(p,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
-def debug_geometry(data):
-    """Validate the historical oriented crop before allowing restoration."""
-    if not isinstance(data,dict) or data.get("schema") != "odin-display-check-debug-v1":
-        raise ValueError("Debug CHECKS incompatível.")
-    context = data.get("context",{})
-    rotation,roi = context.get("rotation"),context.get("roi")
-    if rotation not in (0,90,180,270) or not valid_rect(roi):
-        raise ValueError("Debug sem rotação/recorte válidos.")
-    return {"rotation":rotation,"roi":list(roi)}
+def clean_empty_recipe(plan):
+    """A recipe without CHECKS cannot retain masks or optical evidence."""
+    check_structure(plan)
+    return deepcopy(plan) if plan["checks"] else new_plan()
+
+
+def remove_check(plan, index):
+    """Masks are shared until the last CHECK is explicitly removed."""
+    p = deepcopy(check_structure(plan))
+    if not 0 <= index < len(p["checks"]):
+        raise IndexError("CHECK inexistente.")
+    del p["checks"][index]
+    return clean_empty_recipe(p)
 
 
 def from_debug(data):
@@ -88,7 +92,7 @@ def from_debug(data):
     numbers = [int(m["id"].split("_")[-1]) for m in p["masks"]
                if re.fullmatch(r"MASK_\d+",m["id"])]
     p["next_mask"] = max(numbers,default=0)+1
-    if not p["masks"] and not p["checks"]:
+    if not p["checks"]:
         raise ValueError("Debug não contém uma receita.")
     return check_structure(p)
 
@@ -103,14 +107,16 @@ class RecipeStore:
         plan,images = self.archive.load(include_images)
         if plan is None:
             return None,{},False
-        check_structure(plan)
-        mismatch = bool(plan["masks"] or plan["checks"]) and plan.get("recipe_geometry_key") != key
+        plan = clean_empty_recipe(plan)
+        if not plan["checks"]:
+            return plan,{},False
+        mismatch = bool(plan["checks"]) and plan.get("recipe_geometry_key") != key
         if mismatch:
             return without_calibration(plan),{},True
         return plan,images,False
 
     def save(self, plan, images, key, geometry=None):
-        p = deepcopy(check_structure(plan))
+        p = clean_empty_recipe(plan)
         p["recipe_geometry_key"] = key
         p["recipe_geometry"] = geometry
         if self.archive.path.exists():
