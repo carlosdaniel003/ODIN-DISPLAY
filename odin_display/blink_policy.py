@@ -1,5 +1,6 @@
 """Bounded evidence across illuminated windows of a blinking CHECK."""
-MIN_DARK = .35
+MIN_DARK = .18
+MIN_DARK_FRAMES = 3
 MAX_DARK = 1.8
 EDGE_GRACE = .30
 MAX_LIT = 1.6
@@ -19,7 +20,10 @@ class BlinkEvidence:
         self.run_count = 0
         self.run_witnesses = set()
 
-    def reset(self):
+    def reset(self, reason="reset"):
+        self.last_reset = reason
+        self.last_dark_interval_ms = None
+        self.last_dark_frames = 0
         self.first = None
         self.first_start = None
         self.first_witnesses = set()
@@ -43,45 +47,52 @@ class BlinkEvidence:
         if kind == "unknown":
             self._clear_run()
             if self.last_known is None or now-self.last_known > EDGE_GRACE:
-                self.reset()
+                self.reset("unknown_gap")
             return False
         if kind not in ("candidate","off"):
-            self.reset()
+            self.reset(kind)
             return False
         if self.last_known is not None and now-self.last_known > EDGE_GRACE:
-            self.reset()
+            self.reset("sample_gap")
         self.last_known = now
         if kind == "off":
             self._clear_run()
             if self.first is None:
                 return False
             if self.second:
-                self.reset()
+                self.reset("second_pulse_ended")
                 return False
             if self.dark_start is None:
                 if now-self.last_lit > EDGE_GRACE or now-self.first_start > MAX_LIT:
-                    self.reset()
+                    self.reset("lit_window_expired")
                     return False
                 self.dark_start = now
             elif now-self.last_dark > EDGE_GRACE:
-                self.reset()
+                self.reset("dark_sample_gap")
                 return False
             self.last_dark = now
             self.dark_count += 1
             if now-self.dark_start > MAX_DARK:
-                self.reset()
+                self.reset("dark_window_expired")
             return False
 
         witnesses = set(witnesses)
         if self.first is not None and (key != self.first or len(witnesses & self.first_witnesses)<2):
-            self.reset()
+            self.reset("different_defect_or_witnesses")
         if self.first is not None and self.dark_start is not None and not self.second:
-            if (self.dark_count >= 3 and self.last_dark-self.dark_start+1e-9 >= MIN_DARK
+            # Three actual OFF samples cover only two sample intervals.
+            # A physical 400 ms dark pulse sampled at ~110 ms often has
+            # a verified span of 220–330 ms, not 350 ms.
+            span = self.last_dark-self.dark_start
+            count = self.dark_count
+            if (count >= MIN_DARK_FRAMES and span+1e-9 >= MIN_DARK
                     and now-self.dark_start <= MAX_DARK
                     and now-self.last_dark <= EDGE_GRACE):
                 self.second = True
             else:
-                self.reset()
+                self.reset("dark_window_insufficient")
+            self.last_dark_interval_ms = round(span*1000)
+            self.last_dark_frames = count
         self.last_known = self.last_lit = now
         common = self.run_witnesses & witnesses
         if self.run_key != key or len(common)<2:
@@ -101,7 +112,7 @@ class BlinkEvidence:
         if self.second:
             return stable and len(self.run_witnesses & self.first_witnesses)>=2
         if now-self.first_start > MAX_LIT:
-            self.reset()
+            self.reset("lit_window_expired")
         return False
 
     @property
@@ -114,3 +125,14 @@ class BlinkEvidence:
 
     def run_ms(self,now):
         return round((self.run_last-self.run_start)*1000) if self.run_start is not None else 0
+
+
+    def diagnostics(self):
+        span = (round((self.last_dark-self.dark_start)*1000)
+                if self.dark_start is not None else self.last_dark_interval_ms)
+        return {"dark_ms":span,
+                "dark_frames":self.dark_count if self.dark_start is not None else self.last_dark_frames,
+                "dark_required_ms":round(MIN_DARK*1000),
+                "dark_required_frames":MIN_DARK_FRAMES,
+                "second_pulse":self.second,
+                "last_reset":self.last_reset}

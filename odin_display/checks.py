@@ -304,7 +304,8 @@ class Sequence:
                                     "blinking":True,"pulses":2 if blink_reject else self.blink.pulses,
                                     "stable_ms":self.blink.run_ms(now),"required_ms":round(required*1000),
                                     "frames":self.blink.run_count,
-                                    "dark_witnesses":sorted(self.blink.witnesses)}
+                                    "dark_witnesses":sorted(self.blink.witnesses),
+                                    **self.blink.diagnostics()}
             if self._trace_origin is None:
                 self._trace_origin = now
             self.blink_trace.append({"elapsed_ms":round((now-self._trace_origin)*1000),

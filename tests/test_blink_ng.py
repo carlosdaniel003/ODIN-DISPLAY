@@ -235,3 +235,35 @@ class BlinkNGTests(unittest.TestCase):
         b.observe(("MASK_026",ON,OFF),1.1,"weak_transition",.2,witnesses)
         self.assertEqual(b.run_count,0)
         self.assertEqual(b.pulses,0)
+
+
+    def test_recorded_short_off_interval_at_110ms_sampling(self):
+        # 600 ms ON / 400 ms OFF observed in the second video. Sweep
+        # sampling offsets; actual camera classifications are synthetic.
+        for offset in (0,.02,.04,.06,.08,.10):
+            with self.subTest(offset=offset):
+                s=armed()
+                for i in range(18):
+                    t=1+offset+i*.11
+                    phase=(t-1)%1.
+                    feed(s,"00111000" if phase<.6 else "00000000",t,1)
+                self.assertEqual(s.status,"NG")
+                self.assertEqual(s.failed,[("5",ON,OFF)])
+                self.assertGreaterEqual(s.auto_diagnostic["dark_frames"],3)
+                self.assertGreaterEqual(s.auto_diagnostic["dark_ms"],180)
+
+    def test_two_dark_frames_cannot_bridge_defect(self):
+        s=armed()
+        feed(s,"00111000",1,5)
+        feed(s,"00000000",1.55,2)
+        feed(s,"00111000",1.77,5)
+        self.assertEqual(s.status,"AGUARDANDO")
+        self.assertEqual(s.auto_diagnostic["last_reset"],"dark_window_insufficient")
+        self.assertEqual(s.auto_diagnostic["dark_frames"],2)
+
+    def test_short_off_and_correct_second_pulse_not_ng(self):
+        s=armed()
+        feed(s,"00111000",1,6)
+        feed(s,"00000000",1.66,3)
+        feed(s,"00111100",1.99,4)
+        self.assertEqual(s.results,["OK","OK","PENDENTE"])

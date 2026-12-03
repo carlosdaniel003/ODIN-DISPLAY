@@ -266,8 +266,13 @@ class InspectionPanel(QGroupBox):
                 detail += " | " + REASONS.get(diagnostic["reason"],"Aguardando fase.")
                 if diagnostic.get("blinking"):
                     detail += f" | Pulsos NG confirmados: {diagnostic['pulses']}/2"
-                    if diagnostic.get("failed_ids"):
+                    if diagnostic.get("failed_ids") and diagnostic["reason"] != "off":
                         detail += " | Suspeita: "+", ".join(diagnostic["failed_ids"])
+                    if diagnostic.get("dark_ms") is not None:
+                        detail += (f" | OFF: {diagnostic['dark_ms']} ms, "
+                                   f"{diagnostic['dark_frames']}/{diagnostic['dark_required_frames']} frames")
+                    if diagnostic.get("last_reset") == "dark_window_insufficient":
+                        detail += " | Intervalo OFF anterior insuficiente"
                     if diagnostic.get("unknown_ids"):
                         detail += " | Incertos: "+", ".join(diagnostic["unknown_ids"])
                     if diagnostic.get("reason") in ("candidate","weak_transition","ambiguous") and "lit_required" in diagnostic:
