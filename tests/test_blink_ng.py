@@ -152,14 +152,14 @@ class BlinkNGTests(unittest.TestCase):
 
     def test_recorded_30_mask_counts_and_two_short_evidence_windows(self):
         # Reproduction of the counts in the 2026-12-03 recording, not raw
-        # camera replay: 19 expected ON, missing 025 and five uncertain ON.
+        # camera replay: 18 expected ON, missing 025 and five uncertain ON.
         from odin_display.checks import new_plan
         from test_checks import LIGHT,DARK,MID
         p=new_plan()
         ids=[f"MASK_{i:03d}" for i in range(1,31)]
-        on={1,2,3,5,8,9,10,11,16,17,18,21,22,23,24,25,26,27,4}
-        # Recorded OFF diagnostic lists 18 ON IDs; add one to exercise the
-        # conservative 19-ON case with 13/18 good ON witnesses.
+        on={1,2,3,5,8,9,10,11,16,17,18,21,22,23,24,25,26,27}
+        # Expected ON IDs are transcribed from the video's OFF diagnostic.
+        # Other phase patterns and samples below are synthetic fixtures.
         for i,mid in enumerate(ids):
             p["masks"].append({"id":mid,"roi":[(i%10)*.1,(i//10)*.3,.08,.2],
                                "manual":{ON:[230,250],OFF:[5,20]}})
@@ -180,7 +180,7 @@ class BlinkNGTests(unittest.TestCase):
         unknown=(8,11,17,18,26)
         for i in range(3):
             frame(1+i*.11,on,unknown,(25,))
-        self.assertEqual(s.auto_diagnostic["lit_conforming"],13)
+        self.assertEqual(s.auto_diagnostic["lit_conforming"],12)
         self.assertEqual(s.auto_diagnostic["lit_required"],12)
         self.assertEqual(s.auto_diagnostic["pulses"],1)
         self.assertEqual(s.status,"AGUARDANDO")
@@ -205,3 +205,33 @@ class BlinkNGTests(unittest.TestCase):
         self.assertEqual(s.status,"AGUARDANDO")
         feed(s,"00111100",1.33,1)
         self.assertEqual(s.results,["OK","OK","PENDENTE"])
+
+
+    def test_weak_sample_does_not_count_or_erase_same_defect(self):
+        from odin_display.blink_policy import BlinkEvidence
+        b=BlinkEvidence()
+        key=("MASK_025",ON,OFF)
+        witnesses=("A","B","C")
+        self.assertFalse(b.observe(key,1.0,"candidate",.2,witnesses))
+        self.assertFalse(b.observe(key,1.1,"weak_transition",.2,witnesses))
+        self.assertEqual(b.run_count,1)
+        self.assertEqual(b.run_ms(1.1),0)
+        self.assertFalse(b.observe(key,1.2,"candidate",.2,witnesses))
+        self.assertEqual(b.pulses,0)
+        self.assertFalse(b.observe(key,1.3,"candidate",.2,witnesses))
+        self.assertEqual(b.pulses,1)
+        for i in range(5):
+            b.observe(None,1.5+i*.1,"off",.2)
+        self.assertFalse(b.observe(key,2.0,"candidate",.2,witnesses))
+        self.assertFalse(b.observe(key,2.1,"weak_transition",.2,witnesses))
+        self.assertFalse(b.observe(key,2.2,"candidate",.2,witnesses))
+        self.assertTrue(b.observe(key,2.3,"candidate",.2,witnesses))
+
+    def test_weak_sample_with_different_defect_resets(self):
+        from odin_display.blink_policy import BlinkEvidence
+        b=BlinkEvidence()
+        witnesses=("A","B","C")
+        b.observe(("MASK_025",ON,OFF),1,"candidate",.2,witnesses)
+        b.observe(("MASK_026",ON,OFF),1.1,"weak_transition",.2,witnesses)
+        self.assertEqual(b.run_count,0)
+        self.assertEqual(b.pulses,0)

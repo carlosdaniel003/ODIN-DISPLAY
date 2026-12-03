@@ -77,3 +77,5 @@ Validação física necessária: desktop com uma câmera USB; notebook com câme
 ## Escopo
 
 Interface, câmera, ROI, captura manual, configuração de CHECKS e inspeção fotométrica supervisionada. Sem IA, rastreamento ou comunicação industrial. Próxima etapa somente após autorização do operador. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).
+
+Uma leitura breve abaixo da cobertura mínima, ainda com o mesmo defeito, separação das fases alternativas e duas testemunhas ON comuns, pode ser pulada por até 300 ms. Não conta como frame válido, não atualiza o timestamp válido e não permite atravessar perda de frames, fase conflitante ou defeito diferente. O tempo é o intervalo entre as amostras válidas, não uma garantia de iluminação contínua.

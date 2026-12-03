@@ -27,3 +27,5 @@ CHECK intermitente: não reprovar pelo apagamento normal, confirmar mesmo candid
 NG intermitente: incerteza alheia ao defeito pode ser tolerada exclusivamente para NG sob testemunhas positivas suficientes e dois pulsos; nunca para OK. Registrar amostras estritas, evidência de tolerância e histórico limitado; não alterar calibrações.
 
 NG intermitente (revisão após vídeo): dois pulsos, cada um com três frames válidos e 200 ms de evidência do mesmo defeito; mínimo de dois terços dos demais ON confirmados, duas testemunhas ON novas comuns e distância mínima de dois bits confiáveis de cada fase alternativa. A estabilidade de OK permanece configurável e integral. Não usar vídeo comprimido como referência de calibração.
+
+Uma leitura breve abaixo da cobertura mínima, ainda com o mesmo defeito, separação das fases alternativas e duas testemunhas ON comuns, pode ser pulada por até 300 ms. Não conta como frame válido, não atualiza o timestamp válido e não permite atravessar perda de frames, fase conflitante ou defeito diferente. O tempo é o intervalo entre as amostras válidas, não uma garantia de iluminação contínua.

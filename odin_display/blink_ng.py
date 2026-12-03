@@ -54,13 +54,13 @@ def assess_blink(ids, targets, index, observed, calibrated, readings, limits):
     witnesses = [ids[i] for i in lit if previous[i] == OFF]
     info.update(new_on_witnesses=witnesses,lit_conforming=len(lit),
                 lit_required=max(2,math.ceil(2*remaining/3)))
-    if len(witnesses)<2 or len(lit)<info["lit_required"]:
-        return result("weak_transition")
     alternatives = [t for i,t in enumerate(targets) if i != index]+[(OFF,)*len(ids)]
     distance = min(sum(pattern[i] != other[i] for i in trusted) for other in alternatives)
     info["other_min_distance"] = distance
     if distance<2:
         return result("ambiguous")
+    if len(witnesses)<2 or len(lit)<info["lit_required"]:
+        return result("weak_transition",failure=(mid,expected,actual))
     return result("candidate",failure=(mid,expected,actual))
 
 

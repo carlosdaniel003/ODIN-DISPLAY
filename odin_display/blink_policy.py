@@ -15,7 +15,7 @@ class BlinkEvidence:
         self.reset()
 
     def _clear_run(self):
-        self.run_key = self.run_start = None
+        self.run_key = self.run_start = self.run_last = None
         self.run_count = 0
         self.run_witnesses = set()
 
@@ -32,6 +32,14 @@ class BlinkEvidence:
 
     def observe(self, key, now, kind, required, witnesses=()):
         """Only stable evidence of the same specific defect on two lit pulses."""
+        # One brief weak sample may be skipped, but only when it still
+        # indicates the SAME defect and at least two common lit witnesses.
+        # It does not increment the count or refresh the last valid timestamp.
+        if (kind == "weak_transition" and key is not None
+                and key == self.run_key and self.last_known is not None
+                and now-self.last_known <= EDGE_GRACE
+                and len(set(witnesses) & self.run_witnesses) >= 2):
+            return False
         if kind == "unknown":
             self._clear_run()
             if self.last_known is None or now-self.last_known > EDGE_GRACE:
@@ -82,6 +90,7 @@ class BlinkEvidence:
         else:
             self.run_count += 1
             self.run_witnesses = common
+        self.run_last = now
         stable = (len(self.run_witnesses)>=2 and self.run_count>=3
                   and now-self.run_start+1e-9>=required)
         if self.first is None:
@@ -104,4 +113,4 @@ class BlinkEvidence:
         return frozenset(self.first_witnesses)
 
     def run_ms(self,now):
-        return round((now-self.run_start)*1000) if self.run_start is not None else 0
+        return round((self.run_last-self.run_start)*1000) if self.run_start is not None else 0
