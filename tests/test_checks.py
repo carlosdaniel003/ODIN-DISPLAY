@@ -42,6 +42,39 @@ class SequenceTests(unittest.TestCase):
         self.feed(s,1.5,DARK,LIGHT,30)
         self.assertEqual(s.status,"OK")
 
+    def test_fixture_start_accepts_hi_only_after_normal_stability(self):
+        s=Sequence(plan(),start_present=True)
+        self.assertEqual(s.status,"AGUARDANDO")
+        self.assertEqual(s.start_mode,"fixture_present")
+        s.feed(1,0,{"A":LIGHT,"B":DARK})
+        s.feed(2,.11,{"A":LIGHT,"B":DARK})
+        self.assertEqual(s.results,["PENDENTE","PENDENTE"])
+        s.feed(3,.22,{"A":LIGHT,"B":DARK})
+        self.assertEqual(s.results,["PENDENTE","PENDENTE"])
+        s.feed(4,.33,{"A":LIGHT,"B":DARK})
+        self.assertEqual(s.results,["OK","PENDENTE"])
+
+    def test_fixture_start_dark_or_other_phase_never_skips_hi(self):
+        s=Sequence(plan(),start_present=True,auto_ng=True)
+        self.feed(s,0,DARK,DARK)
+        self.feed(s,.5,DARK,LIGHT,10)
+        self.assertEqual(s.results,["PENDENTE","PENDENTE"])
+        self.assertEqual(s.status,"AGUARDANDO")
+        self.feed(s,1,MID,DARK,20)
+        self.assertEqual(s.results,["PENDENTE","PENDENTE"])
+
+    def test_fixture_start_missing_resets_check_stability(self):
+        s=Sequence(plan(),start_present=True)
+        s.feed(1,0,{"A":LIGHT,"B":DARK})
+        s.feed(2,.11,{"A":LIGHT,"B":DARK})
+        s.missing()
+        s.feed(3,.5,{"A":LIGHT,"B":DARK})
+        s.feed(4,.61,{"A":LIGHT,"B":DARK})
+        self.assertEqual(s.results,["PENDENTE","PENDENTE"])
+        s.feed(5,.72,{"A":LIGHT,"B":DARK})
+        s.feed(6,.83,{"A":LIGHT,"B":DARK})
+        self.assertEqual(s.results,["OK","PENDENTE"])
+
     def test_previous_phase_and_transition_not_ng(self):
         s=self.armed()
         self.feed(s,.5,LIGHT,DARK,10)

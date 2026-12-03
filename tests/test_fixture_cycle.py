@@ -79,10 +79,48 @@ class CycleTests(unittest.TestCase):
     def test_sustained_occlusion_locks(self):
         c=self.ready()
         frames(c,.6,PRESENT)
-        self.assertEqual(frames(c,1.2,UNKNOWN,8),["presence_lost"])
+        self.assertEqual(frames(c,1.2,UNKNOWN,21),["presence_lost"])
         self.assertEqual(c.state,LOCKED)
-        self.assertFalse(frames(c,2.2,PRESENT))
-        self.assertEqual(frames(c,2.8,EMPTY),["removed"])
+        self.assertFalse(frames(c,3.5,PRESENT))
+        self.assertEqual(frames(c,4.1,EMPTY),["removed"])
+
+    def test_short_uncertainty_pauses_until_stable_presence(self):
+        c=self.ready()
+        frames(c,.6,PRESENT)
+        c.note_activity(True)
+        self.assertFalse(frames(c,1.1,UNKNOWN,2))
+        self.assertEqual(c.state,ACTIVE)
+        self.assertFalse(c.can_sample())
+        self.assertFalse(frames(c,1.32,PRESENT,2))
+        self.assertFalse(c.can_sample())
+        self.assertFalse(frames(c,1.54,PRESENT,2))
+        self.assertTrue(c.can_sample())
+        self.assertTrue(c.activity_seen)
+
+    def test_recovery_after_longer_uncertainty_rechecks_all(self):
+        c=self.ready()
+        frames(c,.6,PRESENT)
+        c.note_activity(True)
+        self.assertFalse(frames(c,1.1,UNKNOWN,9))
+        self.assertFalse(c.can_sample())
+        self.assertEqual(frames(c,2.09,PRESENT,5),["recheck"])
+        self.assertTrue(c.can_sample())
+        self.assertFalse(c.activity_seen)
+        self.assertEqual(c.state,ACTIVE)
+
+    def test_brief_empty_followed_by_presence_rechecks(self):
+        c=self.ready()
+        frames(c,.6,PRESENT)
+        self.assertFalse(frames(c,1.1,EMPTY,1))
+        self.assertEqual(frames(c,1.21,PRESENT,5),["recheck"])
+        self.assertEqual(c.state,ACTIVE)
+
+    def test_uncertain_recovery_does_not_reset_timeout_before_stable(self):
+        c=self.ready()
+        frames(c,.6,PRESENT)
+        frames(c,1.1,UNKNOWN,18)
+        self.assertEqual(frames(c,3.08,PRESENT,3),["presence_lost"])
+        self.assertEqual(c.state,LOCKED)
 
     def test_duplicate_token_never_confirms_empty(self):
         c=FixtureCycle()

@@ -5,7 +5,8 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PyQt6.QtWidgets import QApplication
 from odin_display.inspection_panel import InspectionPanel
-from odin_display.fixture_cycle import READY, EMPTY, LOCKED
+from odin_display.fixture_cycle import READY, EMPTY, LOCKED, ACTIVE, PRESENT
+from test_checks import plan, LIGHT, DARK
 from odin_display.checks import new_plan
 
 
@@ -84,3 +85,35 @@ class FixtureActivationTests(unittest.TestCase):
         self.assertFalse(p.fixture_enabled)
         self.assertTrue(p.fixture_required)
         self.assertFalse(p.timer.isActive())
+
+
+    def test_automatic_start_and_recheck_discard_partial_results(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        p.fixture.state=ACTIVE
+        p.fixture.presence=p.fixture.raw_presence=PRESENT
+        p.start(automatic=True)
+        self.assertEqual(p.sequence.start_mode,"fixture_present")
+        self.assertEqual(p.sequence.status,"AGUARDANDO")
+        for i in range(4):
+            p.sequence.feed(i,i*.11,{"A":LIGHT,"B":DARK})
+        self.assertEqual(p.sequence.results,["OK","PENDENTE"])
+        p._restart_after_presence_gap(.5)
+        self.assertEqual(p.sequence.results,["PENDENTE","PENDENTE"])
+        self.assertEqual(p.sequence.index,0)
+        self.assertEqual(p.reading_trace[-1]["previous_results"],["OK","PENDENTE"])
+
+    def test_automatic_start_without_confirmed_presence_rejected(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        p.start(automatic=True)
+        self.assertIsNone(p.sequence)
+
+    def test_manual_start_still_requires_off(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.start()
+        self.assertEqual(p.sequence.start_mode,"manual_off")
+        self.assertEqual(p.sequence.status,"ARMAR_OFF")

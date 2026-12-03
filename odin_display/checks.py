@@ -169,7 +169,7 @@ def validate(plan, hybrid=None):
 
 class Sequence:
     """Single decision owner. Exact stable match advances; confirmed mismatch rejects."""
-    def __init__(self, plan, hybrid=None, auto_ng=False):
+    def __init__(self, plan, hybrid=None, auto_ng=False, *, start_present=False):
         errors = validate(plan, hybrid)
         if errors:
             raise ValueError("\n".join(errors))
@@ -189,7 +189,10 @@ class Sequence:
         self._calibrated = frozenset(mid for mid,limits in self.limits.items() if limits is not None)
         self.index = 0
         self.results = ["PENDENTE"] * len(self.plan["checks"])
-        self.status = "ARMAR_OFF"
+        # The automatic fixture owner may authorize direct evaluation only
+        # after confirmed empty -> new stable presence. This is not a pass.
+        self.start_mode = "fixture_present" if start_present else "manual_off"
+        self.status = "AGUARDANDO" if start_present else "ARMAR_OFF"
         self.confirmed = False
         self.confirmed_pattern = None
         self.last_token = None

@@ -42,6 +42,7 @@ def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
     if sequence is not None:
         details["sequence"] = {"status": sequence.status, "index": sequence.index,
                                "results": sequence.results, "observed": sequence.observed,
+                               "start_mode": sequence.start_mode,
                                "failed": sequence.failed, "evidence": sequence.evidence,
                                "ng_source": sequence.ng_source, "auto_ng": sequence.auto_ng,
                                "auto_diagnostic": sequence.auto_diagnostic,

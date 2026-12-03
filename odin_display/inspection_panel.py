@@ -14,7 +14,7 @@ from .check_progress_widget import CheckProgressWidget
 from .inspection_visual import build_view
 from .auto_ng import REASONS
 from .blink_policy import is_blinking
-from .fixture_cycle import FixtureCycle, WAIT_EMPTY, READY, ACTIVE, LOCKED, PRESENT, EMPTY
+from .fixture_cycle import FixtureCycle, WAIT_EMPTY, READY, ACTIVE, LOCKED, PRESENT, EMPTY, PRESENCE_GRACE_SECONDS
 from .fixture_reader import read_fixture
 
 
@@ -173,14 +173,14 @@ class InspectionPanel(QGroupBox):
             action="RETIRE A PLACA / CONFIRME SUPORTE VAZIO"
         elif c.state == READY:
             action="AGUARDANDO NOVA PLACA"
-        elif self.sequence and self.sequence.status == "ARMAR_OFF":
-            action="AGUARDE ARMAMENTO OFF ANTES DE LIGAR"
+        elif not c.can_sample():
+            action="INSPEÇÃO PAUSADA — AGUARDANDO PRESENÇA ESTÁVEL"
         elif not c.activity_seen:
             action="AGUARDANDO ENERGIZAÇÃO / HI"
         else:
             action="INSPEÇÃO AUTOMÁTICA"
         self.fixture_status.setText(f"CICLO AUTOMÁTICO ATIVO | {presence} | {power} | {action}"+(" | "+self.fixture_error if self.fixture_error else ""))
-        self.fixture_status.setStyleSheet("font-weight:700;color:"+("#fb923c" if c.state in (LOCKED,WAIT_EMPTY) else "#22c55e")+";")
+        self.fixture_status.setStyleSheet("font-weight:700;color:"+("#fb923c" if c.state in (LOCKED,WAIT_EMPTY) or (c.state == ACTIVE and not c.can_sample()) else "#22c55e")+";")
 
     def clear_result(self):
         if self.fixture_enabled and self.fixture.state == LOCKED:
@@ -245,12 +245,14 @@ class InspectionPanel(QGroupBox):
             and not self.sequence.confirmed and bool(self.sequence.observed)
             and self._visual_phase == self.sequence.index
             and not self.sequence.blink_dark
+            and (not self.fixture_enabled or self.fixture.can_sample())
             and all(v != UNKNOWN for v in self.sequence.observed.values())
         )
         self.stop_button.setEnabled(self.running)
 
     def start(self,automatic=False):
-        if not self.available or self.running or self.fixture_required or (self.fixture_enabled and (not automatic or self.fixture.state != ACTIVE)):
+        fixture_start = bool(automatic and self.fixture_enabled and self.fixture.can_sample())
+        if not self.available or self.running or self.fixture_required or ((self.fixture_enabled or automatic) and not fixture_start):
             return
         self.last_debug = None
         self.debug_button.setText("Copiar debug")
@@ -281,7 +283,7 @@ class InspectionPanel(QGroupBox):
         self.reading_trace.clear()
         self._trace_origin = None
         self.read_pause = ""
-        self.sequence = Sequence(plan, hybrid, auto_ng=self.auto_ng.isChecked())
+        self.sequence = Sequence(plan, hybrid, auto_ng=self.auto_ng.isChecked(), start_present=fixture_start)
         self.running_changed.emit(True)
         self.timer.start()
         self.render()
@@ -357,6 +359,17 @@ class InspectionPanel(QGroupBox):
             self._trace_origin=now
         self.reading_trace.append({"elapsed_ms":round((now-self._trace_origin)*1000),**entry})
 
+    def _restart_after_presence_gap(self,now):
+        """Retain the recipe, not a partial verdict that could belong to another board."""
+        if not self.running:
+            return
+        previous=self.sequence
+        self._trace_reading(now,event="presence_recheck",previous_results=list(previous.results),
+                            previous_phase=previous.index)
+        self.sequence=Sequence(previous.plan,previous.hybrid,auto_ng=previous.auto_ng,start_present=True)
+        self._clear_visual_frame()
+        self.fixture_error="Presença recuperada — reavaliando desde "+self.sequence.current["name"]
+
     def tick(self):
         frame = None
         if self.fixture_enabled:
@@ -387,18 +400,21 @@ class InspectionPanel(QGroupBox):
                 self.fixture_error = ""
             elif event == "start":
                 self.start(automatic=True)
+            elif event == "recheck":
+                self._restart_after_presence_gap(time.monotonic())
             elif event in ("interrupted","presence_lost"):
-                self.fixture_error = {"interrupted":"Perda de frames","presence_lost":"Presença incerta por tempo excessivo"}[event]
+                self.fixture_error = {"interrupted":"Perda de frames","presence_lost":f"Presença não recuperada em {PRESENCE_GRACE_SECONDS:g} s"}[event]
                 self.cancel()
             self._fixture_status()
             self._buttons()
             if not self.running:
                 return
             if not self.fixture.can_sample():
-                self.read_pause = "PRESENÇA NÃO CONFIRMADA — julgamento pausado; não é defeito de segmento."
+                age = max(0.,time.monotonic()-self.fixture.uncertain_since) if self.fixture.uncertain_since is not None else 0.
+                self.read_pause = f"PRESENÇA NÃO CONFIRMADA — julgamento pausado ({age:.1f}/{PRESENCE_GRACE_SECONDS:g} s); não é defeito de segmento."
                 self._trace_reading(time.monotonic(),event="presence_gate",phase=self.sequence.index,
                                     raw_presence=self.fixture.raw_presence,presence=self.fixture.presence,
-                                    distances=dict(self.fixture_distances))
+                                    distances=dict(self.fixture_distances),pause_ms=round(age*1000))
                 self.sequence.missing()
                 self._clear_visual_frame()
                 self.render()
@@ -429,6 +445,8 @@ class InspectionPanel(QGroupBox):
                             limits=dict(self.sequence.limits),
                             fixture=dict(self.fixture_distances) if self.fixture_enabled else None)
         if self.fixture_enabled and phase >= 0:
+            if self.fixture_error.startswith("Presença recuperada") and self.sequence.index != 0:
+                self.fixture_error = ""
             # No duplicate classifier: reuse individually calibrated ON readings.
             # This is a historical positive indication, not a voltage measurement.
             positive = any(self.sequence.observed.get(mid) == ON
@@ -455,7 +473,7 @@ class InspectionPanel(QGroupBox):
             self.verdict.setText(s.status)
         else:
             color = "#fbbf24"
-            self.verdict.setText("CANCELADO" if s.status == "CANCELADO" else "EM INSPEÇÃO")
+            self.verdict.setText("CANCELADO" if s.status == "CANCELADO" else "PAUSADO" if self.read_pause else "EM INSPEÇÃO")
         self.verdict.setStyleSheet(f"font-size:24px;font-weight:700;color:{color}")
         approved = s.results.count("OK")
         total = len(s.results)

@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 EMPTY, PRESENT, UNKNOWN = "empty", "present", "unknown"
 WAIT_EMPTY, READY, ACTIVE, LOCKED = "wait_empty", "ready", "active", "locked"
+PRESENCE_GRACE_SECONDS = 2.0
+RECHECK_AFTER_SECONDS = .65
 
 
 @dataclass
@@ -35,10 +37,12 @@ class FixtureCycle:
         self.activity_seen = False
         self.raw_presence = UNKNOWN
         self.uncertain_since = None
+        self.uncertain_empty = False
 
     def lock(self):
         self.state = LOCKED
         self.uncertain_since = None
+        self.uncertain_empty = False
 
     def interrupt(self):
         """Loss of evidence never releases a locked board."""
@@ -51,6 +55,7 @@ class FixtureCycle:
         self.raw_presence = UNKNOWN
         self.last_time = None
         self.uncertain_since = None
+        self.uncertain_empty = False
 
     def observe(self,token,now,presence):
         if token == self.last_token:
@@ -70,26 +75,39 @@ class FixtureCycle:
             if self.state != READY:
                 self.state = READY
                 self.activity_seen = False
+                self.uncertain_since = None
+                self.uncertain_empty = False
                 return "removed"
         elif self.presence == PRESENT and self.state == READY:
             self.state = ACTIVE
             self.activity_seen = False
             return "start"
         if self.state == ACTIVE:
-            # A short occlusion pauses the engine. Sustained ambiguity could
-            # hide a board swap, so require actual empty support to rearm.
-            if presence != PRESENT:
-                self.uncertain_since = now if self.uncertain_since is None else self.uncertain_since
-                if now-self.uncertain_since >= .65:
+            # Pause on uncertain presence, including the settling interval
+            # before PRESENT is confirmed again. Never feed a judgment then.
+            if self.presence != PRESENT:
+                if self.uncertain_since is None:
+                    self.uncertain_since = now
+                self.uncertain_empty |= presence == EMPTY
+            if self.uncertain_since is not None:
+                elapsed = now-self.uncertain_since
+                if elapsed+1e-9 >= PRESENCE_GRACE_SECONDS:
                     self.lock()
                     return "presence_lost"
-            else:
-                self.uncertain_since = None
+                if self.presence == PRESENT:
+                    recheck = self.uncertain_empty or elapsed+1e-9 >= RECHECK_AFTER_SECONDS
+                    self.uncertain_since = None
+                    self.uncertain_empty = False
+                    if recheck:
+                        # A hidden swap cannot be excluded. The panel must
+                        # discard partial verdicts and begin at CHECK 1.
+                        self.activity_seen = False
+                        return "recheck"
         return None
 
     def can_sample(self):
         return (self.state == ACTIVE and self.raw_presence == PRESENT
-                and self.presence == PRESENT)
+                and self.presence == PRESENT and self.uncertain_since is None)
 
     def note_activity(self,positive):
         """Latch positive optical evidence; darkness never means loss of power."""
