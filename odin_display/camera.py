@@ -8,6 +8,7 @@ from PyQt6.QtMultimedia import QCamera, QCameraDevice, QMediaCaptureSession, QMe
 
 from .camera_policy import Device
 from .focus_policy import choose_focus, normalize_focus, has_feature
+from .windows_focus import WindowsFocus
 
 
 def desktop_hint() -> bool:
@@ -62,6 +63,9 @@ class CameraSession(QObject):
         self._focus_target = (.5, .5)
         self._focus_initialized = False
         self._focus_description = "Foco: driver"
+        self._native_focus = None
+        self._native_focus_error = None
+        self._native_path = None
 
     @property
     def frame_id(self):
@@ -84,6 +88,7 @@ class CameraSession(QObject):
             return False
         camera = QCamera(native, self)
         self._camera = camera
+        self._native_path = bytes(native.id()).decode("utf-8", errors="replace")
         self._focus_preference = normalize_focus(focus)
         self._focus_target = target
         self._format_key = format_key
@@ -110,6 +115,7 @@ class CameraSession(QObject):
             return
         if not self._focus_initialized:
             self._focus_initialized = True
+            self._probe_native_focus()
             self.apply_focus(self._focus_preference, self._focus_target)
             return  # Discard frame captured before focus request.
         self._latest = QVideoFrame(frame)
@@ -143,6 +149,9 @@ class CameraSession(QObject):
         self._format_key = ""
         self._focus_initialized = False
         self._focus_description = "Foco: driver"
+        self._native_focus = None
+        self._native_focus_error = None
+        self._native_path = None
         if sink is not None:
             sink.videoFrameChanged.disconnect(self._on_frame)
             self._session.setVideoSink(None)
@@ -181,7 +190,7 @@ class CameraSession(QObject):
         image = self._latest.toImage()
         return None if image.isNull() else image
 
-    def controls(self):
+    def _qt_controls(self):
         camera = self._camera
         if camera is None:
             return None
@@ -197,7 +206,36 @@ class CameraSession(QObject):
             "focus_target_supported": has_feature(features, QCamera.Feature.CustomFocusPoint),
             "exposure_supported": exposure,
             "exposure": camera.exposureCompensation(),
+            "focus_backend": "Qt Multimedia",
         }
+
+    def _probe_native_focus(self):
+        if sys.platform != "win32" or not self._native_path:
+            return
+        qt = self._qt_controls() or {}
+        if qt.get("auto_focus") and qt.get("manual_focus"):
+            return
+        try:
+            native = WindowsFocus(self._native_path).probe()
+            # Use one focus backend for the session. Do not replace a better
+            # supported Qt control path with a weaker one.
+            if ((native.auto or native.manual)
+                    and (not qt.get("auto_focus") or native.auto)
+                    and (not qt.get("manual_focus") or native.manual)):
+                self._native_focus = native
+            else:
+                self._native_focus_error = "KS não oferece controles adicionais compatíveis"
+        except (OSError, ValueError, AttributeError) as exc:
+            self._native_focus_error = f"KS indisponível ({type(exc).__name__}, código {getattr(exc, 'winerror', None)})"
+
+    def controls(self):
+        values = self._qt_controls()
+        if values is None:
+            return None
+        if self._native_focus is not None:
+            values.update(self._native_focus.controls())
+        values["focus_native_error"] = self._native_focus_error
+        return values
 
     def set_exposure(self, value):
         camera = self._camera
@@ -221,7 +259,17 @@ class CameraSession(QObject):
             return
         controls = self.controls()
         mode = choose_focus(self._focus_preference, controls["auto_focus"], controls["manual_focus"])
-        if mode["mode"] == "manual":
+        if self._native_focus is not None and mode["mode"] in ("manual", "auto"):
+            try:
+                state = self._native_focus.apply(mode["mode"],mode.get("distance"))
+                self._native_focus_error = None
+                self._focus_description = ("Foco automático: Windows KS (modo confirmado)"
+                                           if mode["mode"] == "auto" else
+                                           f"Foco manual: Windows KS | valor {state.value}")
+            except (OSError, ValueError) as exc:
+                self._native_focus_error = f"KS falhou ({type(exc).__name__}, código {getattr(exc, 'winerror', None)})"
+                self._focus_description = "Foco Windows KS: comando não confirmado"
+        elif mode["mode"] == "manual":
             camera.setFocusMode(QCamera.FocusMode.FocusModeManual)
             camera.setFocusDistance(mode["distance"])
             if camera.focusMode() == QCamera.FocusMode.FocusModeManual and abs(camera.focusDistance()-mode["distance"]) <= .02:
@@ -239,7 +287,8 @@ class CameraSession(QObject):
             else:
                 self._focus_description = "Foco automático: área definida pelo driver"
         else:
-            self._focus_description = "Foco: controle pelo driver/ajuste físico"
+            self._focus_description = ("Foco: controle eletrônico indisponível no Qt/KS" if self._native_focus_error
+                                       else "Foco: controle pelo driver/ajuste físico")
         self._latest = None
         self._received_at = 0.0
         self.frame_changed.emit()
@@ -248,5 +297,6 @@ class CameraSession(QObject):
         if target == self._focus_target:
             return
         self._focus_target = target
-        if self._focus_preference["mode"] == "auto" and self._focus_initialized:
+        if (self._focus_preference["mode"] == "auto" and self._focus_initialized
+                and (self.controls() or {}).get("focus_target_supported")):
             self.apply_focus(self._focus_preference, target)

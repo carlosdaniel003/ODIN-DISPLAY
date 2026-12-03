@@ -1,5 +1,7 @@
 """Native camera controls with live cropped preview and saved focus preference."""
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
+import json
+
+from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox, QFormLayout,
                              QLabel, QPushButton, QVBoxLayout)
 
 from .preview import LivePreview
@@ -54,13 +56,21 @@ class CameraSettingsDialog(QDialog):
         self.distance = QDoubleSpinBox()
         self.distance.setRange(0, 1)
         self.distance.setDecimals(3)
-        self.distance.setSingleStep(.01)
-        self.distance.setValue(self.focus.get("distance", values.get("focus_distance", 1)))
+        native_range = values.get("focus_range")
+        self.distance.setSingleStep(max(.001, native_range[2]/(native_range[1]-native_range[0])) if native_range else .01)
+        self.distance.setKeyboardTracking(False)
+        self.distance.setValue(values.get("focus_distance", 1))
         self.distance.setEnabled(self.mode.currentData() == "manual")
         form.addRow("Distância de foco (0–1)", self.distance)
         self.focus_status = QLabel(camera.focus_description)
         self.focus_status.setWordWrap(True)
         form.addRow(self.focus_status)
+        self.backend_status = QLabel(self._backend_text(values))
+        self.backend_status.setWordWrap(True)
+        form.addRow(self.backend_status)
+        debug = QPushButton("Copiar debug do foco")
+        debug.clicked.connect(lambda: QApplication.clipboard().setText(json.dumps(camera.focus_context(), ensure_ascii=False, indent=2)))
+        form.addRow(debug)
         self.mode.currentIndexChanged.connect(self._focus)
         self.distance.valueChanged.connect(self._focus)
         refocus = QPushButton("Reaplicar foco automático")
@@ -84,6 +94,16 @@ class CameraSettingsDialog(QDialog):
         close.clicked.connect(self.accept)
         layout.addWidget(close)
 
+    @staticmethod
+    def _backend_text(values):
+        text = "Controle: " + values.get("focus_backend","indisponível")
+        if values.get("focus_range"):
+            lo,hi,step = values["focus_range"]
+            text += f" | Faixa nativa: {lo}–{hi} | passo {step} | atual: {values.get('focus_raw')}"
+        if values.get("focus_native_error"):
+            text += " | " + values["focus_native_error"]
+        return text
+
     def _disconnect_preview(self, *_):
         self.camera.frame_changed.disconnect(self.preview.update)
 
@@ -96,6 +116,7 @@ class CameraSettingsDialog(QDialog):
         self.focus = normalize_focus({"mode":mode,"distance":self.distance.value()})
         self.camera.apply_focus(self.focus)
         self.focus_status.setText(self.camera.focus_description)
+        self.backend_status.setText(self._backend_text(self.camera.controls() or {}))
 
     def _refocus(self):
         index = self.mode.findData("auto")

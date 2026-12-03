@@ -9,6 +9,9 @@ from odin_display.camera import CameraSession
 class CameraControlsTests(unittest.TestCase):
     def test_control_queries_and_exposure_with_actual_enum(self):
         session = Mock()
+        session._native_focus = None
+        session._native_focus_error = None
+        session._qt_controls.side_effect = lambda: CameraSession._qt_controls(session)
         camera = session._camera
         camera.supportedFeatures.return_value = QCamera.Feature.ExposureCompensation
         camera.isFocusModeSupported.return_value = True
@@ -25,6 +28,9 @@ class CameraControlsTests(unittest.TestCase):
 
     def test_first_focus_application_with_actual_enum(self):
         session = Mock()
+        session._native_focus = None
+        session._native_focus_error = None
+        session._qt_controls.side_effect = lambda: CameraSession._qt_controls(session)
         session._camera.supportedFeatures.return_value = QCamera.Feature.ExposureCompensation
         session._camera.isFocusModeSupported.return_value = True
         session._camera.focusMode.return_value = QCamera.FocusMode.FocusModeAuto

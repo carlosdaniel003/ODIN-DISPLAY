@@ -6,6 +6,7 @@
 - odin_display/window.py: apresentação fullscreen e seleção explícita, estado da interface e preferências locais via QSettings.
 - preview.py: desenho da imagem com proporção preservada e seleção do retângulo com mouse.
 - view_geometry.py: transformação única de rotação/ROI, mapeamento de letterbox e recorte em pixels nativos. A mesma função judgment_image serve para captura e futuro julgamento.
+- windows_focus.py: fallback Windows KS para foco, somente no caminho simbólico USB do dispositivo selecionado. Consultas e comandos pontuais via DeviceIoControl; nenhum pin/stream adicional, handle fechado após operação. GET/BASICSUPPORT define capacidades/faixa, SET seguido de GET confirma modo/valor. Falha explícita, sem sondagem de outras câmeras. Validação em hardware pendente.
 - camera_settings.py: diálogo de formatos e controles nativos suportados, prévia do recorte durante ajuste manual.
 - focus_policy.py: preferência normalizada por dispositivo, inversão da rotação para ponto de foco e seleção baseada nas capacidades do driver. Flags de recursos são verificadas por seus valores numéricos para compatibilidade com Enum/Flag do PyQt6 6.8. CameraSession aplica uma vez após ativação (primeiro frame), descarta o frame anterior e atualiza o alvo apenas se o ROI muda. Sem novas threads ou timers.
 - tests/: seleção de câmera, inicialização Qt e geometria de recorte.
