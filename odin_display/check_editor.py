@@ -2,14 +2,15 @@
 from datetime import datetime, timezone
 import json
 
-from PyQt6.QtCore import QByteArray, QBuffer, QIODevice
+from PyQt6.QtCore import QByteArray, QBuffer, QIODevice, Qt
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
     QPushButton, QSpinBox, QVBoxLayout, QFileDialog,
 )
 
-from .checks import ON, OFF, calibration_details, validate, valid_sample
+from .checks import ON, OFF, calibration_details, valid_sample
+from .check_diagnostics import diagnose
 from .reference_store import image_key, referenced_images
 from .recipe_store import from_debug, clean_empty_recipe, remove_check
 from .check_debug import build_debug, show_debug
@@ -75,6 +76,9 @@ class CheckEditor(QDialog):
             label = QLabel(text)
             label.setStyleSheet(f"color:{color};font-weight:700")
             status_row.addWidget(label)
+        warning_legend = QLabel("! PENDÊNCIA | ? REVISAR")
+        warning_legend.setStyleSheet("color:#fb923c;font-weight:700")
+        status_row.addWidget(warning_legend)
         status_row.addStretch()
         self.counts = QLabel()
         status_row.addWidget(self.counts)
@@ -106,6 +110,19 @@ class CheckEditor(QDialog):
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
+        pending = QHBoxLayout()
+        self.issues = QComboBox()
+        self.issues.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.issues.setMinimumContentsLength(30)
+        pending.addWidget(self.issues,1)
+        self.locate_button = QPushButton("Localizar pendência")
+        self.locate_button.clicked.connect(self._locate_issue)
+        pending.addWidget(self.locate_button)
+        layout.addLayout(pending)
+        self.issue_action = QLabel()
+        self.issue_action.setWordWrap(True)
+        layout.addWidget(self.issue_action)
+        self.issues.currentIndexChanged.connect(self._show_issue)
         bottom = QHBoxLayout()
         recover = QPushButton("Recuperar receita pelo debug")
         recover.clicked.connect(self._import_debug)
@@ -253,6 +270,7 @@ class CheckEditor(QDialog):
     def _refresh_masks(self):
         self._building = True
         self._hybrid = prepare_hybrid(self.plan,self.images)
+        self._diagnostics = diagnose(self.plan,self._hybrid)
         c = self._current()
         self.capture_button.setEnabled(c is not None)
         self.capture_button.setText(f"Capturar referência {c['name']}" if c else "Capturar referência CHECK")
@@ -260,13 +278,16 @@ class CheckEditor(QDialog):
         self.stable.setValue(c.get("stable_ms",300) if c else 300)
         self.canvas.masks = self.plan["masks"]
         self.canvas.states = c["states"] if c else {}
+        index = self.selector.currentIndex()
+        self.canvas.pending = {mid for issue in self._diagnostics.for_check(index) for mid in issue.masks}
+        self.canvas.review = {mid for issue in self._diagnostics.warnings_for_check(index) for mid in issue.masks}
         if self._selected_mask() is None:
             self.canvas.selected = None
         self.canvas.setEnabled(c is not None)
         self.canvas.update()
         self._building = False
         self._update_selected()
-        self._summary()
+        self._refresh_diagnostics()
         self._update_reference_label()
 
     def _update_selected(self):
@@ -280,7 +301,11 @@ class CheckEditor(QDialog):
             self.selected_label.setText("Nenhuma máscara selecionada. Botão direito seleciona sem alternar.")
             return
         state = {ON:"ACESO",OFF:"APAGADO"}.get(states.get(m["id"]),"NÃO DEFINIDO")
-        self.selected_label.setText(f"{m['id']} | {state} | Calibração: {self._calibration_label(m)}")
+        issues = self._diagnostics.for_mask(self.selector.currentIndex(),m["id"])
+        text = f"{m['id']} | {state} | Calibração: {self._calibration_label(m)}"
+        if issues:
+            text += " | PENDÊNCIA: " + " / ".join(x.message for x in issues)
+        self.selected_label.setText(text)
 
     def _calibration_label(self, mask):
         model = self._hybrid.get(mask["id"])
@@ -290,13 +315,61 @@ class CheckEditor(QDialog):
             return "Híbrido — referência ambígua"
         return "Híbrido experimental"
 
-    def _summary(self):
+    def _refresh_diagnostics(self):
+        report = self._diagnostics
+        self.selector.blockSignals(True)
+        for i,c in enumerate(self.plan["checks"]):
+            blocked = bool(report.for_check(i))
+            review = bool(report.warnings_for_check(i))
+            suffix = "PENDENTE" if blocked else "REVISAR" if review else "CONFIGURADO"
+            self.selector.setItemText(i,f"{i+1:02d} — {c['name']} | {suffix}")
+        self.selector.blockSignals(False)
+        self.issues.blockSignals(True)
+        self.issues.clear()
+        for issue in report.blocking:
+            self.issues.addItem("PENDÊNCIA — "+issue.message,issue)
+        for issue in report.warnings:
+            self.issues.addItem("REVISAR — "+issue.message,issue)
+        self.issues.blockSignals(False)
+        has_issues = self.issues.count() > 0
+        self.issues.setEnabled(has_issues)
+        self.locate_button.setEnabled(has_issues)
         if not self.plan["checks"]:
-            self.summary.setText("Nenhum CHECK cadastrado. Adicione o primeiro CHECK para criar novas máscaras.")
+            text = "Nenhum CHECK cadastrado. Adicione o primeiro CHECK."
+            color = "#fbbf24"
+        elif report.blocking:
+            text = f"SEQUÊNCIA BLOQUEADA — {len(report.blocking)} pendência(s). Máscaras com ! precisam de atenção."
+            color = "#fb923c"
+        elif report.warnings:
+            text = f"Sem bloqueios de início | {len(report.warnings)} aviso(s) de referência a revisar."
+            color = "#fbbf24"
+        else:
+            text = "CONFIGURAÇÃO PRONTA PARA TESTE — nenhuma pendência de início."
+            color = "#22c55e"
+        self.summary.setText(text)
+        self.summary.setStyleSheet(f"color:{color};font-weight:700")
+        self._show_issue()
+
+    def _show_issue(self,*_):
+        issue = self.issues.currentData()
+        self.issue_action.setText((issue.message+" "+issue.action) if issue else "")
+
+    def _locate_issue(self):
+        issue = self.issues.currentData()
+        if issue is None:
             return
-        errors = validate(self.plan,self._hybrid)
-        self.summary.setText(("Configuração pronta para teste supervisionado." if self._hybrid else "Configuração pronta para iniciar.") if not errors else
-                             f"Rascunho — {len(errors)} pendências. " + " | ".join(errors[:4]))
+        index = self.selector.currentIndex()
+        if issue.checks and index not in issue.checks:
+            self.selector.setCurrentIndex(issue.checks[0])
+            for i in range(self.issues.count()):
+                if self.issues.itemData(i) == issue:
+                    self.issues.setCurrentIndex(i)
+                    break
+        if issue.masks:
+            self.canvas.selected = issue.masks[0]
+            self._update_selected()
+            self.canvas.update()
+            self.canvas.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _set_image(self, image, mode):
         self.canvas.cancel_gesture()

@@ -17,3 +17,5 @@ Persistência: máscaras, CHECKS, ordem, estados e estabilidade são receita per
 Exclusão explícita do último CHECK reinicia integralmente a receita ativa (máscaras, referências, estados e contador). Salvar receita vazia impede remigração automática de receitas antigas. Backups permanecem inativos. Excluir CHECK intermediário não apaga máscaras compartilhadas.
 
 Edição visual: geometria de máscaras é comum a todos os CHECKS; alteração de estado por clique é local ao CHECK. Não atribuir automaticamente estados de uma máscara nova aos CHECKS. Movimento invalida evidências ópticas da máscara em todos os CHECKS, sem modificar as expectativas; exclusão remove seus estados/evidências globalmente.
+
+Diagnóstico visual: validação estruturada compartilhada entre editor e início da sequência, sem critérios paralelos. Cores de estado esperado não significam aprovação; mostrar bloqueios e avisos de referência separadamente.

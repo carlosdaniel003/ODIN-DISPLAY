@@ -22,6 +22,8 @@ class MaskCanvas(QWidget):
         self.image = image
         self.masks = []
         self.states = {}
+        self.pending = set()
+        self.review = set()
         self.selected = None
         self.start = self.end = None
         self._drag_mask = None
@@ -92,8 +94,20 @@ class MaskCanvas(QWidget):
                 p.drawRect(r.adjusted(-3,-3,3,3))
             # Short identifier; the legend and selected details give the state.
             label = mid.removeprefix("MASK_")
-            p.setPen(QPen(color))
-            p.drawText(QPointF(r.x(),max(self.fitted.top()+12.,r.y()-3)),label)
+            if mid in self.pending or mid in self.review:
+                accent = QColor("#fb923c" if mid in self.pending else "#fbbf24")
+                p.setPen(QPen(accent,3,Qt.PenStyle.DashLine))
+                p.drawRect(r.adjusted(-2,-2,2,2))
+                label = ("! " if mid in self.pending else "? ")+label
+                p.setPen(QPen(accent))
+                label_rect = p.fontMetrics().boundingRect(label)
+                x = max(self.fitted.left(),min(r.x(),self.fitted.right()-label_rect.width()-6))
+                y = max(self.fitted.top()+label_rect.height()+4,r.y()-5)
+                p.fillRect(QRectF(x,y-label_rect.height(),label_rect.width()+6,label_rect.height()+4),QColor("#020617"))
+                p.drawText(QPointF(x,y),label)
+            else:
+                p.setPen(QPen(color))
+                p.drawText(QPointF(r.x(),max(self.fitted.top()+12.,r.y()-3)),label)
         if self._dragged and self._drag_mask is None and self.start is not None and self.end is not None:
             p.setPen(QPen(QColor("#fbbf24"),2))
             p.drawRect(QRectF(self.start,self.end).normalized().intersected(self.fitted))

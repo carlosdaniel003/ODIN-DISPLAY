@@ -1,6 +1,7 @@
 """Pure CHECK configuration, conservative per-segment calibration and sequence."""
 import math
 from copy import deepcopy
+from dataclasses import dataclass
 
 ON = "on"
 OFF = "off"
@@ -86,51 +87,80 @@ def overlap(a, b):
     return min(x+w,X+W)-max(x,X) > 1e-7 and min(y+h,Y+H)-max(y,Y) > 1e-7
 
 
-def validate(plan, hybrid=None):
+@dataclass(frozen=True)
+class ValidationIssue:
+    message: str
+    masks: tuple = ()
+    checks: tuple = ()
+    action: str = ""
+
+
+def validation_issues(plan, hybrid=None):
+    """Shared validation for sequence start and editor; empty checks means global."""
     if not isinstance(plan, dict) or plan.get("version") != 1:
-        return ["Versão de configuração inválida."]
+        return [ValidationIssue("Versão de configuração inválida.")]
     masks, checks = plan.get("masks"), plan.get("checks")
     if not isinstance(masks, list) or not isinstance(checks, list):
-        return ["Configuração inválida."]
+        return [ValidationIssue("Configuração inválida.")]
     if not masks or not checks:
-        return ["Cadastre pelo menos uma máscara e um CHECK."]
+        return [ValidationIssue("Cadastre pelo menos uma máscara e um CHECK.",
+                                action="Adicione um CHECK e desenhe as máscaras.")]
     errors = []
     ids = []
     for m in masks:
         if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not valid_rect(m.get("roi")):
-            return ["Geometria de máscara inválida."]
+            return [ValidationIssue("Geometria de máscara inválida.")]
         ids.append(m["id"])
     if len(set(ids)) != len(ids):
-        errors.append("IDs de máscaras duplicados.")
+        errors.append(ValidationIssue("IDs de máscaras duplicados."))
     for i, m in enumerate(masks):
         for other in masks[i+1:]:
             if overlap(m["roi"], other["roi"]):
-                errors.append(f"Máscaras sobrepostas: {m['id']} / {other['id']}.")
-    names, patterns = set(), set()
-    for c in checks:
+                errors.append(ValidationIssue(f"Máscaras sobrepostas: {m['id']} / {other['id']}.",
+                    (m["id"],other["id"]), action="Mova uma das máscaras para eliminar a sobreposição."))
+    names, patterns = set(), {}
+    for i,c in enumerate(checks):
         if not isinstance(c, dict) or not isinstance(c.get("states"), dict):
-            return ["CHECK inválido."]
+            return [ValidationIssue("CHECK inválido.",checks=(i,))]
         name = str(c.get("name", "")).strip()
         if not name or name.casefold() in names:
-            errors.append("Nomes de CHECK vazios ou repetidos.")
+            errors.append(ValidationIssue("Nomes de CHECK vazios ou repetidos.",checks=(i,),
+                                          action="Renomeie o CHECK."))
         names.add(name.casefold())
         states = c["states"]
         pattern = tuple(states.get(mid) for mid in ids)
-        if set(states) != set(ids) or any(s not in (ON, OFF) for s in pattern):
-            errors.append(f"{name}: configure TODOS os segmentos.")
+        undefined = tuple(mid for mid in ids if states.get(mid) not in (ON,OFF))
+        if set(states) != set(ids) or undefined:
+            errors.append(ValidationIssue(f"{name}: configure TODOS os segmentos.",undefined,(i,),
+                                          "Clique nas máscaras sem estado definido."))
         elif ON not in pattern:
-            errors.append(f"{name}: deve conter pelo menos um ACESO; placa OFF não é CHECK.")
+            errors.append(ValidationIssue(f"{name}: deve conter pelo menos um ACESO; placa OFF não é CHECK.",
+                                          checks=(i,),action="Confira os segmentos esperados ACESOS."))
         elif pattern in patterns:
-            errors.append(f"{name}: padrão idêntico a outro CHECK.")
-        patterns.add(pattern)
+            errors.append(ValidationIssue(f"{name}: padrão idêntico a outro CHECK.",
+                                          checks=(patterns[pattern],i),action="Confira os estados esperados dos dois CHECKS."))
+        patterns.setdefault(pattern,i)
         ms = c.get("stable_ms", 300)
         if type(ms) is not int or not 200 <= ms <= 5000:
-            errors.append(f"{name}: estabilidade fora de 200–5000 ms.")
+            errors.append(ValidationIssue(f"{name}: estabilidade fora de 200–5000 ms.",
+                                          checks=(i,),action="Ajuste o tempo de estabilidade."))
     for m in masks:
         detail = calibration_details(plan, m)
         if detail["status"] != "ready" and m["id"] not in (hybrid or {}):
-            errors.append(f"{m['id']}: {detail['label']}.")
+            if detail["missing"] == [OFF]:
+                action = "Desligue a placa e use Capturar placa OFF, ou selecione a máscara e Calibrar máscara APAGADA."
+            elif detail["missing"] == [ON]:
+                action = "Com o segmento fisicamente aceso, capture o CHECK correto ou use Calibrar máscara ACESA."
+            elif detail["missing"]:
+                action = "Capture referências reais ACESA e APAGADA."
+            else:
+                action = "Confira alinhamento, foco e reflexos; recapture as referências."
+            errors.append(ValidationIssue(f"{m['id']}: {detail['label']}.",(m["id"],),action=action))
     return errors
+
+
+def validate(plan, hybrid=None):
+    return [issue.message for issue in validation_issues(plan,hybrid)]
 
 
 class Sequence:
