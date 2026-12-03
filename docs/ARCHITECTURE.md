@@ -63,3 +63,5 @@ Salvar configuração do suporte não ativa o modo automático: após salvar ref
 Diagnóstico: a UI distingue pausa por presença incerta de incerteza de segmento; Copiar debug inclui os últimos 160 eventos de leitura, amostras/limites e distâncias do suporte. Não altera o classificador de segmentos nem critérios OK/NG.
 
 - fixture_store.py: rascunho e calibração ativa persistidos em JSON atômico por geometria, backups antes de substituição/invalidação; fixture_reader.py: separa contexto original e recorte nativo do mesmo frame. Sem acesso ao disco por frame.
+
+Estado ocioso dos CHECKS: a mensagem usa a mesma carga e validação (incluindo híbrido) do início da sequência, atualizada em eventos de configuração/geometria e antes de iniciar. Limpar resultado ou retirar placa não apaga a informação validada nem acessa disco por frame. Erros reais exibem pendências específicas; uma mensagem de prontidão não aprova placa nem substitui nova validação no início. Nenhuma mudança de receita ou limites.

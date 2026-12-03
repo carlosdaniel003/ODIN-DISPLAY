@@ -41,3 +41,5 @@ Salvar configuração do suporte não ativa o modo automático: após salvar ref
 Preservar diagnóstico de pausas por presença, histórico limitado de leituras e limites de segmentos. Não alterar critérios OK/NG.
 
 Ciclo automático: primeira fase diretamente avaliável após nova presença confirmada; nunca aprovar por presença ou pular CHECK. Pausar sem julgamento por até 2 s de presença incerta, resetar estabilidade em cada pausa. Se recuperação durar 650 ms ou houver EMPTY transitório, recomeçar CHECK 1 e descartar aprovações parciais. Ao atingir 2 s, bloquear até retirada; perda de câmera continua bloqueando imediatamente. Manter armamento OFF manual e todos os critérios de segmentos.
+
+Estado ocioso dos CHECKS: a mensagem usa a mesma carga e validação (incluindo híbrido) do início da sequência, atualizada em eventos de configuração/geometria e antes de iniciar. Limpar resultado ou retirar placa não apaga a informação validada nem acessa disco por frame. Erros reais exibem pendências específicas; uma mensagem de prontidão não aprova placa nem substitui nova validação no início. Nenhuma mudança de receita ou limites.

@@ -190,3 +190,46 @@ class FixtureActivationTests(unittest.TestCase):
         p.start()
         self.assertEqual(p.sequence.start_mode,"manual_off")
         self.assertEqual(p.sequence.status,"ARMAR_OFF")
+
+
+    def test_valid_saved_checks_show_ready_after_clear_and_mode_exit(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.refresh_recipe_status()
+        self.assertIn("CHECKS CONFIGURADOS",p.progress.text())
+        self.assertIn("2 máscaras",p.progress.text())
+        p.configure_fixture(object(),self.key,lambda:None,True)
+        p.fixture_toggle.click()
+        p.clear_result()
+        self.assertIn("CHECKS CONFIGURADOS",p.progress.text())
+        self.assertTrue(p.start_button.isEnabled())
+        p.start_button.click()
+        self.assertEqual(p.sequence.start_mode,"manual_off")
+
+    def test_clearing_result_does_not_read_disk(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.refresh_recipe_status()
+        with patch.object(p,"load_plan",side_effect=AssertionError("unexpected load")):
+            p.clear_result()
+        self.assertIn("CHECKS CONFIGURADOS",p.progress.text())
+
+    def test_real_invalid_recipe_reports_specific_error(self):
+        p=self.panel
+        p.load_plan=lambda:(_ for _ in ()).throw(ValueError("Geometria alterada. Confira alinhamento."))
+        p.refresh_recipe_status()
+        self.assertIn("Geometria alterada",p.progress.text())
+        self.assertNotIn("CHECKS CONFIGURADOS",p.progress.text())
+        with patch("odin_display.inspection_panel.show_debug") as dialog:
+            p.start_button.click()
+            dialog.assert_called_once()
+        self.assertIsNone(p.sequence)
+        self.assertIn("Geometria alterada",p.last_debug)
+
+    def test_ready_status_not_reused_after_geometry_change(self):
+        p=self.panel
+        p.load_plan=lambda:(plan(),{})
+        p.refresh_recipe_status()
+        self.key="changed"
+        p.clear_result()
+        self.assertNotIn("CHECKS CONFIGURADOS",p.progress.text())

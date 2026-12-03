@@ -32,6 +32,8 @@ class InspectionPanel(QGroupBox):
         self.last_debug = None
         self.sequence = None
         self.key = None
+        self._recipe_status_key = None
+        self._recipe_status_text = None
         self.available = False
         self.fixture_enabled = False
         self.fixture_required = False
@@ -73,7 +75,7 @@ class InspectionPanel(QGroupBox):
         self.fixture_status = QLabel("Ciclo manual — configure o suporte para automatizar.")
         self.fixture_status.setWordWrap(True)
         layout.addWidget(self.fixture_status)
-        self.progress = QLabel("Configure máscaras e CHECKS antes de iniciar.")
+        self.progress = QLabel("Aguardando câmera e verificação da receita CHECKS.")
         self.progress.setWordWrap(True)
         layout.addWidget(self.progress)
         self.check_progress = CheckProgressWidget()
@@ -201,6 +203,47 @@ class InspectionPanel(QGroupBox):
         self.fixture_status.setText(f"CICLO AUTOMÁTICO ATIVO | {presence} | {power} | {action}"+(" | "+self.fixture_error if self.fixture_error else ""))
         self.fixture_status.setStyleSheet("font-weight:700;color:"+("#fb923c" if c.state in (LOCKED,WAIT_EMPTY) or (c.state == ACTIVE and not c.can_sample()) else "#22c55e")+";")
 
+    def _prepare_recipe(self):
+        """Use the same validated configuration for status and actual start."""
+        plan,hybrid=new_plan(),{}
+        try:
+            plan,images=self.load_plan()
+            hybrid=prepare_hybrid(plan,images)
+            errors=validate(plan,hybrid)
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            plan,hybrid=new_plan(),{}
+            errors=[f"Não foi possível carregar a receita CHECKS: {exc}"]
+        return plan,hybrid,errors
+
+    def _remember_recipe_status(self,plan,errors):
+        self._recipe_status_key=self.geometry_key()
+        if errors:
+            self._recipe_status_text=f"CHECKS BLOQUEADOS — {len(errors)} pendência(s): "+" | ".join(errors[:3])+" | Copiar debug"
+        else:
+            self._recipe_status_text=f"CHECKS CONFIGURADOS — {len(plan['masks'])} máscaras | {len(plan['checks'])} CHECKS | Pronto para iniciar."
+
+    def _idle_recipe_status(self):
+        if not self.available or self.geometry_key() is None:
+            return "Aguardando câmera e geometria do recorte."
+        if self._recipe_status_text is not None and self._recipe_status_key==self.geometry_key():
+            return self._recipe_status_text
+        return "Aguardando verificação da receita salva. Iniciar sequência valida os CHECKS."
+
+    def refresh_recipe_status(self):
+        """Called on recipe/camera configuration events, never per frame."""
+        if self.running:
+            return
+        if self.available and self.geometry_key() is not None:
+            plan,hybrid,errors=self._prepare_recipe()
+            self._remember_recipe_status(plan,errors)
+            if self.sequence is None:
+                self.last_debug=build_debug(plan,self.debug_context(),errors=errors,hybrid=hybrid) if errors else None
+        else:
+            self._recipe_status_key=self._recipe_status_text=None
+        if self.sequence is None:
+            self.progress.setText(self._idle_recipe_status())
+        self._buttons()
+
     def clear_result(self):
         if self.fixture_enabled and self.fixture.state == LOCKED:
             return
@@ -213,7 +256,7 @@ class InspectionPanel(QGroupBox):
         self.read_pause = ""
         self.verdict.setText("SEM INSPEÇÃO")
         self.verdict.setStyleSheet("")
-        self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
+        self.progress.setText(self._idle_recipe_status())
         self.check_progress.render(None)
         self.detail.clear()
         self._clear_visual_frame()
@@ -223,6 +266,7 @@ class InspectionPanel(QGroupBox):
     def set_available(self, available):
         self.available = bool(available)
         if not available:
+            self._recipe_status_key=self._recipe_status_text=None
             if self.fixture_enabled:
                 self.fixture.interrupt()
                 self.fixture_error = "Câmera indisponível — bloqueio preservado"
@@ -235,6 +279,8 @@ class InspectionPanel(QGroupBox):
         elif self.fixture_enabled:
             self.timer.start()
         self._fixture_status()
+        if self.sequence is None:
+            self.progress.setText(self._idle_recipe_status())
         self._buttons()
 
     def _clear_visual_frame(self):
@@ -253,6 +299,7 @@ class InspectionPanel(QGroupBox):
 
     def _buttons(self):
         self.start_button.setEnabled(self.available and not self.busy and not self.fixture_required)
+        self.start_button.setToolTip("Ciclo automático solicitado, mas suporte indisponível: "+self._activation_error() if self.fixture_required else "Iniciar validação da receita CHECKS salva.")
         self.start_button.setText("Aguardando nova placa" if self.fixture_enabled and self.fixture.state == READY else "Sequência bloqueada" if self.fixture_required or (self.fixture_enabled and self.fixture.state in (WAIT_EMPTY,LOCKED)) else "Iniciar sequência")
         # The removal interlock governs automatic starts, not the operator's
         # ability to exit automatic mode. Manual inspections cannot switch in.
@@ -278,16 +325,11 @@ class InspectionPanel(QGroupBox):
             return
         self.last_debug = None
         self.debug_button.setText("Copiar debug")
-        try:
-            plan, images = self.load_plan()
-            hybrid = prepare_hybrid(plan, images)
-            errors = validate(plan, hybrid)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            plan = new_plan()
-            hybrid = {}
-            errors = [f"Não foi possível carregar configuração local ({type(exc).__name__})."]
+        plan,hybrid,errors=self._prepare_recipe()
+        self._remember_recipe_status(plan,errors)
         if errors:
             self.last_debug = build_debug(plan, self.debug_context(), errors=errors, hybrid=hybrid)
+            self.progress.setText(self._idle_recipe_status())
             if automatic:
                 self.fixture.lock()
                 self.fixture_error = "CHECKS incompletos — retire a placa; consulte Copiar debug."

@@ -681,6 +681,7 @@ class MainWindow(QMainWindow):
             if plan is not None and (plan["masks"] or plan["checks"]):
                 self._recipe_store().invalidate(key)
                 self.inspection.clear_result()
+                self.inspection.refresh_recipe_status()
                 self.status.setText("Foco/exposição alterados; máscaras e CHECKS preservados. Recalibre as referências.")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             self.inspection.set_available(False)
@@ -697,6 +698,7 @@ class MainWindow(QMainWindow):
     def _refresh_display_layout(self):
         """Read the stored structure only on configuration/geometry events."""
         key = self._inspection_key()
+        self.inspection.refresh_recipe_status()
         if not self.inspection.busy and self.inspection.fixture_key != key:
             if key:
                 self._load_fixture()
