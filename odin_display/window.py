@@ -19,6 +19,7 @@ from .recipe_store import RecipeStore, structure_signature
 from .inspection_panel import InspectionPanel
 from .fixture_dialog import FixtureDialog
 from .fixture_model import FixtureModel,presence_config
+from .fixture_reader import reference_samples
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -535,11 +536,11 @@ class MainWindow(QMainWindow):
         self._settings.setValue("fixture/enabled",bool(enabled))
         self._inspection_lock(self.inspection.busy)
 
-    def _fixture_masks(self):
-        plan,_,mismatch=self._load_check_data(include_images=False)
+    def _fixture_inputs(self):
+        plan,images,mismatch=self._load_check_data(include_images=True)
         if mismatch or plan is None or not plan["masks"]:
             raise ValueError("Configure os CHECKS no recorte atual antes de calibrar o suporte.")
-        return plan["masks"]
+        return plan["masks"],reference_samples(plan,images,self._diagram_size())
 
     def _fixture_config(self):
         try:
@@ -553,8 +554,9 @@ class MainWindow(QMainWindow):
     def _load_fixture(self):
         error=""
         try:
-            config=presence_config(self._fixture_config(),self._fixture_masks())
-            model=FixtureModel(config)
+            masks,phase_samples=self._fixture_inputs()
+            config=presence_config(self._fixture_config(),masks)
+            model=FixtureModel(config,phase_samples)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             model=None
             error=str(exc)
@@ -570,20 +572,24 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self,"Suporte","Aguarde um frame recente.")
             return
         try:
-            masks=self._fixture_masks()
+            masks,phase_samples=self._fixture_inputs()
         except (OSError,ValueError,TypeError,KeyError) as exc:
             QMessageBox.warning(self,"Suporte",str(exc))
             return
         def snapshot():
             current=self._inspection_snapshot() if key == self._inspection_key() else None
             return current[1] if current else None
-        dialog=FixtureDialog(snapshot,frame[1],masks,self._fixture_config(),self)
+        dialog=FixtureDialog(snapshot,frame[1],masks,self._fixture_config(),self,phase_samples=phase_samples)
         if dialog.exec()!=dialog.DialogCode.Accepted:
             return
         if self._inspection_key()!=key:
             QMessageBox.warning(self,"Suporte","Geometria alterada. Calibração não salva.")
             return
-        model=FixtureModel(dialog.config)
+        try:
+            model=FixtureModel(dialog.config,phase_samples)
+        except (ValueError,TypeError,KeyError) as exc:
+            QMessageBox.warning(self,"Suporte",str(exc))
+            return
         self._settings.setValue("fixture/calibration",json.dumps({"geometry":key,"config":dialog.config}))
         self._settings.setValue("fixture/enabled",False)
         self._settings.sync()

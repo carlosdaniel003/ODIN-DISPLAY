@@ -51,7 +51,7 @@ def outside_segments(i,rectangles):
 
 
 class FixtureModel:
-    def __init__(self,config):
+    def __init__(self,config,phase_samples=()):
         if not isinstance(config,dict) or config.get("version") != 3:
             raise ValueError("Capture as referências no recorte atual da câmera.")
         excluded=config.get("excluded")
@@ -62,13 +62,27 @@ class FixtureModel:
             raise ValueError("Capture suporte vazio, placa desligada e placa com HI aceso.")
         self.samples={s:tuple(samples[s]) for s in STATES}
         e,o,n=(self.samples[s] for s in STATES)
+        # The three fixture captures remain the only classification templates.
+        # Saved CHECK images can only veto cells affected by mode illumination.
+        phases=tuple(phase_samples)
+        if not all(valid_vector(v) for v in phases):
+            raise ValueError("Referências CHECK incompatíveis com a calibração do suporte.")
+        self.phase_reference_count=len(phases)
         self.cells=[]
+        self.phase_excluded=0
         for i in range(GRID*GRID):
             if not outside_segments(i,excluded):
                 continue
             gap=min(cell_distance(e,o,i),cell_distance(e,n,i))
             variation=cell_distance(o,n,i)
             if gap >= MIN_SEPARATION and variation <= min(12.,gap*.35):
+                # Require each physical detail to remain close to BOTH seated
+                # calibration images and far from empty in every saved phase.
+                if any(max(cell_distance(v,o,i),cell_distance(v,n,i)) > min(12.,gap*.35)
+                       or cell_distance(v,e,i) < MIN_SEPARATION
+                       for v in phases):
+                    self.phase_excluded+=1
+                    continue
                 self.cells.append(i)
         if (len(self.cells)<MIN_CELLS or len({i%GRID for i in self.cells})<2
                 or len({i//GRID for i in self.cells})<2):
@@ -103,5 +117,6 @@ class FixtureModel:
             elif b<a and present_votes>=.85*len(self.cells):
                 state=PRESENT
         return state,{"empty_distance":round(a,2),"present_distance":round(b,2),
-                      "stable_cells":len(self.cells),"empty_votes":empty_votes,
+                      "stable_cells":len(self.cells),"phase_reference_count":self.phase_reference_count,
+                      "phase_excluded":self.phase_excluded,"empty_votes":empty_votes,
                       "present_votes":present_votes}

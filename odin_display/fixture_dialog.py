@@ -20,12 +20,13 @@ class CropPreview(QWidget):
 
 
 class FixtureDialog(QDialog):
-    def __init__(self,snapshot,image,masks,config=None,parent=None):
+    def __init__(self,snapshot,image,masks,config=None,parent=None,phase_samples=()):
         super().__init__(parent)
         self.setWindowTitle("Configurar presença da placa")
         self.resize(960,600)
         self.snapshot=snapshot
         self.config=presence_config(config,masks)
+        self.phase_samples=tuple(phase_samples)
         layout=QVBoxLayout(self)
         note=QLabel("RECORTE ATUAL DA CÂMERA — utilizado automaticamente. "
                     "Não é necessário desenhar outra região. As máscaras dos segmentos são excluídas "
@@ -92,10 +93,10 @@ class FixtureDialog(QDialog):
             button.setText(title+(" — OK" if state in self.config["samples"] else ""))
             button.setEnabled(bool(self.config["excluded"]))
         try:
-            model=FixtureModel(self.config)
+            model=FixtureModel(self.config,self.phase_samples)
         except (ValueError,TypeError,KeyError) as exc:
             self.status.setText(str(exc))
             self.save.setEnabled(False)
         else:
-            self.status.setText(f"{len(model.cells)} regiões estáveis | contraste: {model.presence_gap:.1f} | variação com HI: {model.presence_variation:.1f}. Validação física necessária.")
+            self.status.setText(f"{len(model.cells)} regiões estáveis | contraste: {model.presence_gap:.1f} | variação com HI: {model.presence_variation:.1f} | fotos CHECK avaliadas: {model.phase_reference_count} | células descartadas por outras funções: {model.phase_excluded}. Validação física necessária.")
             self.save.setEnabled(True)

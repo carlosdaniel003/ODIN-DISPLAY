@@ -166,3 +166,27 @@ class FixtureModelTests(unittest.TestCase):
         del c["samples"]["on"]
         with self.assertRaises(ValueError):
             FixtureModel(c)
+
+
+    def test_other_check_photos_veto_light_sensitive_cells(self):
+        c=self.config()
+        blue=list(c["samples"]["off"])
+        # Brightness changes away from HI masks in one third of the crop.
+        for i in range(GRID*GRID):
+            if i%GRID<12:
+                blue[3*i:3*i+3]=[200]*3
+        before=FixtureModel(c)
+        self.assertEqual(before.classify(blue)[0],UNKNOWN)
+        model=FixtureModel(c,[blue])
+        self.assertGreater(model.phase_excluded,0)
+        self.assertEqual(model.phase_reference_count,1)
+        self.assertEqual(model.classify(blue)[0],PRESENT)
+        self.assertEqual(model.classify(c["samples"]["empty"])[0],EMPTY)
+        self.assertEqual(model.classify([60]*LENGTH)[0],UNKNOWN)
+
+    def test_other_check_photo_cannot_create_new_presence_evidence(self):
+        c=self.config()
+        # Additional CHECK reference visually indistinguishable from empty
+        # cannot become a positive presence template.
+        with self.assertRaises(ValueError):
+            FixtureModel(c,[c["samples"]["empty"]])

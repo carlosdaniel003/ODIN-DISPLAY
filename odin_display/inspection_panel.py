@@ -1,6 +1,7 @@
 """Supervised sequential inspection; one bounded sampling timer while active."""
 import time
 import json
+from collections import deque
 
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QCheckBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
@@ -39,6 +40,9 @@ class InspectionPanel(QGroupBox):
         self.fixture_snapshot = None
         self.fixture = FixtureCycle()
         self.fixture_distances = {}
+        self.reading_trace = deque(maxlen=160)
+        self._trace_origin = None
+        self.read_pause = ""
         self.fixture_error = ""
         self.fixture_setup_error = "Configure o suporte e salve as três referências."
         self._visual_frame = None
@@ -185,6 +189,9 @@ class InspectionPanel(QGroupBox):
             self.cancel()
         self.sequence = None
         self.last_debug = None
+        self.reading_trace.clear()
+        self._trace_origin = None
+        self.read_pause = ""
         self.verdict.setText("SEM INSPEÇÃO")
         self.verdict.setStyleSheet("")
         self.progress.setText("Configure máscaras e CHECKS antes de iniciar.")
@@ -271,6 +278,9 @@ class InspectionPanel(QGroupBox):
         if self.key is None:
             return
         self._clear_visual_frame()
+        self.reading_trace.clear()
+        self._trace_origin = None
+        self.read_pause = ""
         self.sequence = Sequence(plan, hybrid, auto_ng=self.auto_ng.isChecked())
         self.running_changed.emit(True)
         self.timer.start()
@@ -290,6 +300,8 @@ class InspectionPanel(QGroupBox):
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 debug = build_debug(new_plan(), self.debug_context(), errors=[type(exc).__name__])
         data=json.loads(debug)
+        data["reading_trace"]=list(self.reading_trace)
+        data["read_pause"]=self.read_pause
         data["fixture"]={"enabled":self.fixture_enabled,"requires_calibration":self.fixture_required,
                          "calibrated":self.fixture_model is not None,"camera_available":self.available,
                          "geometry_matches":self.fixture_key is not None and self.fixture_key == self.geometry_key(),
@@ -340,6 +352,11 @@ class InspectionPanel(QGroupBox):
         self._fixture_status()
         self.render()
 
+    def _trace_reading(self,now,**entry):
+        if self._trace_origin is None:
+            self._trace_origin=now
+        self.reading_trace.append({"elapsed_ms":round((now-self._trace_origin)*1000),**entry})
+
     def tick(self):
         frame = None
         if self.fixture_enabled:
@@ -378,6 +395,10 @@ class InspectionPanel(QGroupBox):
             if not self.running:
                 return
             if not self.fixture.can_sample():
+                self.read_pause = "PRESENÇA NÃO CONFIRMADA — julgamento pausado; não é defeito de segmento."
+                self._trace_reading(time.monotonic(),event="presence_gate",phase=self.sequence.index,
+                                    raw_presence=self.fixture.raw_presence,presence=self.fixture.presence,
+                                    distances=dict(self.fixture_distances))
                 self.sequence.missing()
                 self._clear_visual_frame()
                 self.render()
@@ -398,9 +419,15 @@ class InspectionPanel(QGroupBox):
         token, image = frame
         if token == self.sequence.last_token:
             return
+        self.read_pause = ""
         phase = -1 if self.sequence.status == "ARMAR_OFF" else self.sequence.index
         readings, spatial = read_observations(image,self.sequence.plan["masks"],self.sequence.hybrid)
-        self.sequence.feed(token,time.monotonic(),readings,spatial)
+        now=time.monotonic()
+        self.sequence.feed(token,now,readings,spatial)
+        self._trace_reading(now,event="segments",phase=phase,
+                            observed=dict(self.sequence.observed),samples=dict(readings),
+                            limits=dict(self.sequence.limits),
+                            fixture=dict(self.fixture_distances) if self.fixture_enabled else None)
         if self.fixture_enabled and phase >= 0:
             # No duplicate classifier: reuse individually calibrated ON readings.
             # This is a historical positive indication, not a voltage measurement.
@@ -453,9 +480,12 @@ class InspectionPanel(QGroupBox):
             if is_blinking(s.current) and s.blink_dark:
                 detail = f"{s.current['name']} | Intervalo apagado normal — aguardando próximo pulso"
             elif s.count == 0:
-                detail = f"Analisando {s.current['name']} | Aguardando novas leituras"
+                detail = self.read_pause or f"Analisando {s.current['name']} | Aguardando novas leituras"
             else:
                 detail = f"Analisando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
+            if s.observed and unknown:
+                uncertain_ids=[mid for mid in expected if s.observed.get(mid,UNKNOWN)==UNKNOWN]
+                detail += " | Incertos: "+", ".join(uncertain_ids)
             if s.confirmed:
                 detail += " | Fase confirmada; avaliando estabilidade."
             elif s.auto_ng:
