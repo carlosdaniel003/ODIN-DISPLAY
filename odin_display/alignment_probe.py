@@ -32,6 +32,30 @@ def decode(data):
     return image
 
 
+def compare_samples(reference,current,masks,alignment):
+    """Native-grid diagnostic quantiles; not the production classifier."""
+    matrix=np.asarray(alignment.matrix,dtype=np.float32)
+    h,w=current.shape[:2]
+    values=current.max(axis=2)
+    reference_values=reference.max(axis=2)
+    identity=Alignment(((1.,0.,0.),(0.,1.,0.)),"identity")
+    original=mask_polygons(masks,current.shape,identity)
+    def quantiles(v):
+        return [round(float(x),2) for x in np.percentile(v,[10,90])]
+    samples={}
+    for mid,polygon in original.items():
+        l,t=np.rint(polygon[0]).astype(int)
+        r,b=np.rint(polygon[2]).astype(int)
+        x,y=np.meshgrid(np.arange(l,r+1,dtype=np.float32),np.arange(t,b+1,dtype=np.float32))
+        mx=matrix[0,0]*x+matrix[0,1]*y+matrix[0,2]
+        my=matrix[1,0]*x+matrix[1,1]*y+matrix[1,2]
+        aligned=cv2.remap(values,mx,my,cv2.INTER_LINEAR)
+        samples[mid]={"reference_q10_q90":quantiles(reference_values[t:b+1,l:r+1]),
+                      "before_q10_q90":quantiles(values[t:b+1,l:r+1]),
+                      "after_q10_q90":quantiles(aligned)}
+    return samples
+
+
 def probe(recipe,image,check,output=None):
     plan,images=ReferenceStore(recipe).load(True)
     if plan is None:
@@ -50,11 +74,13 @@ def probe(recipe,image,check,output=None):
     reference=decode(data)
     current=decode(Path(image).read_bytes())
     started=time.perf_counter()
-    result=estimate_alignment(reference,current,plan["masks"])
+    result=estimate_alignment(reference,current,plan["masks"],off=check.casefold()=="off")
     elapsed=(time.perf_counter()-started)*1000
-    report={"schema":"odin-alignment-probe-v1","check":check,"accepted":result.accepted,
+    report={"schema":"odin-alignment-probe-v2","check":check,"accepted":result.accepted,
             "mask_count":len(plan["masks"]),"elapsed_ms":round(elapsed,2),
             **asdict(result),"diagnostic_only":True}
+    if result.accepted:
+        report["mask_samples"]=compare_samples(reference,current,plan["masks"],result)
     if result.accepted and output is not None:
         path=Path(output)
         if path.suffix.casefold()!=".png":

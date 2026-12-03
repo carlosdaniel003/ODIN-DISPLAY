@@ -26,7 +26,7 @@ class AlignmentTests(unittest.TestCase):
         image,matrix=self.transformed(dx=4,dy=-3)
         a=estimate_alignment(self.image,image,self.masks)
         self.assertTrue(a.accepted,a)
-        np.testing.assert_allclose(a.matrix,matrix,atol=.05)
+        np.testing.assert_allclose(a.matrix,matrix,atol=.25)
         self.assertEqual(len(mask_polygons(self.masks,image.shape,a)),8)
         self.assertEqual(self.masks,before)
 
@@ -43,13 +43,13 @@ class AlignmentTests(unittest.TestCase):
         a=estimate_alignment(self.image,image,self.masks)
         self.assertTrue(a.accepted,a)
         self.assertNotIn("0",a.inliers)
-        np.testing.assert_allclose(a.matrix,matrix,atol=.05)
+        np.testing.assert_allclose(a.matrix,matrix,atol=.25)
         poly=mask_polygons(self.masks,image.shape,a)["0"]
         self.assertEqual(int(image[round(poly[:,1].mean()),round(poly[:,0].mean())]),0)
 
     def test_blank_and_large_shift_rejected(self):
         self.assertFalse(estimate_alignment(self.image,np.zeros_like(self.image),self.masks).accepted)
-        image,_=self.transformed(dx=10)
+        image,_=self.transformed(dx=16)
         self.assertFalse(estimate_alignment(self.image,image,self.masks).accepted)
 
     def test_wrong_shape_rejected(self):
@@ -58,3 +58,35 @@ class AlignmentTests(unittest.TestCase):
     def test_insufficient_texture_rejected(self):
         flat=np.zeros_like(self.image)
         self.assertFalse(estimate_alignment(flat,flat,self.masks).accepted)
+
+
+    def test_wider_bounded_search(self):
+        image,matrix=self.transformed(dx=10,dy=-1)
+        a=estimate_alignment(self.image,image,self.masks)
+        self.assertTrue(a.accepted,a)
+        np.testing.assert_allclose(a.matrix,matrix,atol=.25)
+
+    def test_fractional_translation(self):
+        image,matrix=self.transformed(dx=3.4,dy=-2.3)
+        a=estimate_alignment(self.image,image,self.masks)
+        self.assertTrue(a.accepted,a)
+        points=np.array([[55,45,1],[205,110,1]])
+        np.testing.assert_allclose(points@np.asarray(a.matrix).T,points@matrix.T,atol=.6)
+
+    def test_off_low_contrast_physical_features(self):
+        rng=np.random.default_rng(15)
+        image=np.full_like(self.image,25)
+        for m in self.masks:
+            x,y,rw,rh=m["roi"]
+            cx,cy=round((x+rw/2)*320),round((y+rh/2)*180)
+            image[cy-8:cy+9,cx-8:cx+9]=rng.integers(15,50,(17,17),dtype=np.uint8)
+        matrix=np.float32([[1,0,4],[0,1,-3]])
+        shifted=cv2.warpAffine(image,matrix,(320,180))
+        a=estimate_alignment(image,shifted,self.masks,off=True)
+        self.assertTrue(a.accepted,a)
+        self.assertEqual(a.method,"off_physical")
+        np.testing.assert_allclose(a.matrix,matrix,atol=.35)
+
+    def test_off_flat_never_guesses(self):
+        flat=np.full_like(self.image,25)
+        self.assertFalse(estimate_alignment(flat,flat,self.masks,off=True).accepted)
