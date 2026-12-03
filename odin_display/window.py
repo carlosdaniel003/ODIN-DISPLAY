@@ -160,7 +160,7 @@ class MainWindow(QMainWindow):
         legend = QLabel('<span style="color:#22c55e">ACESO</span> &nbsp; '
                         '<span style="color:#ef4444">APAGADO</span> &nbsp; '
                         '<span style="color:#fb923c">INCERTO / DIVERGENTE</span> &nbsp; '
-                        '<span style="color:#94a3b8">SEM LEITURA</span>')
+                        '<span style="color:#ff1744">NG (contorno branco)</span> &nbsp; <span style="color:#94a3b8">SEM LEITURA</span>')
         legend.setWordWrap(True)
         legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
         digital_panel.addWidget(legend)
@@ -623,7 +623,8 @@ class MainWindow(QMainWindow):
         frozen = bool(view is not None and image is not None
                       and self.inspection.sequence is not None
                       and self.inspection.sequence.status in ("OK","NG"))
-        self.video.set_review_frame(image if frozen else None)
+        failures = tuple(m for m in view.masks if m.failed) if frozen else ()
+        self.video.set_review_frame(image if frozen else None,failures)
         self.camera_heading.setText("CÂMERA | ÚLTIMO FRAME JULGADO" if frozen else "CÂMERA AO VIVO")
         self.display_diagram.set_readings(view.masks if view else (),image.size() if image is not None else None)
         self.inspection_banner.setVisible(view is not None)

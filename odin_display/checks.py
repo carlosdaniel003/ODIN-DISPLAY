@@ -165,7 +165,7 @@ def validate(plan, hybrid=None):
 
 class Sequence:
     """Single decision owner. Exact stable match advances; confirmed mismatch rejects."""
-    def __init__(self, plan, hybrid=None):
+    def __init__(self, plan, hybrid=None, auto_ng=False):
         errors = validate(plan, hybrid)
         if errors:
             raise ValueError("\n".join(errors))
@@ -174,6 +174,11 @@ class Sequence:
         self.evidence = {}
         self.ids = tuple(m["id"] for m in self.plan["masks"])
         self.limits = {m["id"]: bounds(self.plan, m) for m in self.plan["masks"]}
+        self.auto_ng = bool(auto_ng)
+        self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
+        self.ng_source = None
+        self._targets = tuple(tuple(c["states"][mid] for mid in self.ids) for c in self.plan["checks"])
+        self._calibrated = frozenset(mid for mid,limits in self.limits.items() if limits is not None)
         self.index = 0
         self.results = ["PENDENTE"] * len(self.plan["checks"])
         self.status = "ARMAR_OFF"
@@ -198,6 +203,7 @@ class Sequence:
     def reset_stability(self):
         self.pattern = self.since = None
         self.count = 0
+        self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
 
     def missing(self):
         if not self.terminal:
@@ -249,6 +255,7 @@ class Sequence:
             self.confirmed_pattern = None
             self.reset_stability()
         if pattern != self.pattern:
+            self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
             self.pattern, self.since, self.count = pattern, now, 1
         else:
             self.count += 1
@@ -261,7 +268,7 @@ class Sequence:
                 self.reset_stability()
             return
         expected = self.current["states"]
-        target = tuple(expected[mid] for mid in self.ids)
+        target = self._targets[self.index]
         if pattern == target:
             self.results[self.index] = "OK"
             self.index += 1
@@ -271,15 +278,26 @@ class Sequence:
             if self.index == len(self.results):
                 self.status = "OK"
             return
-        # A previous correct phase, an OFF board or a different pattern must
-        # never produce a rejection merely because we are waiting.
-        # Operator confirmation identifies the physical phase, not its result.
+        failures = [(mid, expected[mid], self.observed[mid])
+                    for mid in self.ids
+                    if self.observed[mid] != UNKNOWN and self.observed[mid] != expected[mid]]
         if self.confirmed:
-            failures = [(mid, expected[mid], self.observed[mid])
-                        for mid in self.ids
-                        if self.observed[mid] != UNKNOWN and self.observed[mid] != expected[mid]]
             if failures:
-                self.failed = failures
-                self.results[self.index] = "NG"
-                self.status = "NG"
-            # Uncertain segments never count toward OK or invent a defect.
+                self._reject(failures,"manual")
+            return
+        if self.auto_ng:
+            from .auto_ng import assess_candidate, MIN_STABLE_SECONDS, MIN_FRAMES
+            self.auto_diagnostic = assess_candidate(self.ids,self._targets,self.index,pattern,self._calibrated)
+            elapsed = now-self.since
+            required = max(duration,MIN_STABLE_SECONDS)
+            self.auto_diagnostic.update(stable_ms=round(elapsed*1000),
+                                        required_ms=round(required*1000),frames=self.count)
+            if (self.auto_diagnostic["reason"] == "candidate"
+                    and self.count >= MIN_FRAMES and elapsed+1e-9 >= required):
+                self._reject(failures,"auto_visual")
+
+    def _reject(self,failures,source):
+        self.failed = list(failures)
+        self.ng_source = source
+        self.results[self.index] = "NG"
+        self.status = "NG"

@@ -2,7 +2,7 @@
 import time
 
 from PyQt6.QtCore import QTimer, pyqtSignal
-from PyQt6.QtWidgets import QApplication, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QCheckBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 from .checks import ON, OFF, UNKNOWN, Sequence, validate
 from .segment_reader import read_observations, prepare_hybrid
@@ -10,6 +10,7 @@ from .check_debug import build_debug, show_debug
 from .checks import new_plan
 from .check_progress_widget import CheckProgressWidget
 from .inspection_visual import build_view
+from .auto_ng import REASONS
 
 
 class InspectionPanel(QGroupBox):
@@ -32,6 +33,9 @@ class InspectionPanel(QGroupBox):
         bar = QHBoxLayout()
         self.start_button = QPushButton("Iniciar sequência")
         self.start_button.clicked.connect(self.start)
+        self.auto_ng = QCheckBox("NG automático (experimental)")
+        self.auto_ng.setChecked(True)
+        self.auto_ng.setToolTip("Defeito único, padrão distinto e estável por pelo menos 1,2 s. Ambiguidade exige confirmação.")
         self.confirm_button = QPushButton("Confirmar fase atual")
         self.confirm_button.clicked.connect(self.confirm)
         self.stop_button = QPushButton("Cancelar")
@@ -42,7 +46,7 @@ class InspectionPanel(QGroupBox):
         self.verdict = QLabel("SEM INSPEÇÃO")
         self.debug_button = QPushButton("Copiar debug")
         self.debug_button.clicked.connect(self._debug)
-        for b in (self.start_button,self.confirm_button,self.stop_button,self.debug_button,self.live_button,self.verdict):
+        for b in (self.start_button,self.auto_ng,self.confirm_button,self.stop_button,self.debug_button,self.live_button,self.verdict):
             bar.addWidget(b)
         bar.addStretch()
         layout.addLayout(bar)
@@ -102,6 +106,7 @@ class InspectionPanel(QGroupBox):
 
     def _buttons(self):
         self.start_button.setEnabled(self.available and not self.running)
+        self.auto_ng.setEnabled(not self.running)
         self.confirm_button.setEnabled(
             self.running and self.sequence.status == "AGUARDANDO"
             and not self.sequence.confirmed and bool(self.sequence.observed)
@@ -133,7 +138,7 @@ class InspectionPanel(QGroupBox):
         if self.key is None:
             return
         self._clear_visual_frame()
-        self.sequence = Sequence(plan, hybrid)
+        self.sequence = Sequence(plan, hybrid, auto_ng=self.auto_ng.isChecked())
         self.running_changed.emit(True)
         self.timer.start()
         self.render()
@@ -250,10 +255,19 @@ class InspectionPanel(QGroupBox):
                 detail = f"Analisando {s.current['name']} | Aguardando novas leituras"
             else:
                 detail = f"Analisando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
-            detail += " | Fase confirmada; avaliando estabilidade." if s.confirmed else " | Se houver defeito, confirme a fase atual."
+            if s.confirmed:
+                detail += " | Fase confirmada; avaliando estabilidade."
+            elif s.auto_ng:
+                diagnostic = s.auto_diagnostic
+                detail += " | " + REASONS.get(diagnostic["reason"],"Aguardando fase.")
+                if diagnostic["reason"] == "candidate":
+                    detail += f" {diagnostic['stable_ms']}/{diagnostic['required_ms']} ms"
+            else:
+                detail += " | Se houver defeito, confirme a fase atual."
         elif s.status == "NG":
             words = {ON:"ACESO",OFF:"APAGADO"}
             detail = "; ".join(f"{mid}: esperado {words[e]}, observado {words[o]}" for mid,e,o in s.failed)
+            detail = ("NG automático visual | " if s.ng_source == "auto_visual" else "NG confirmado | ") + detail
         elif s.status == "OK":
             detail = "Todos os CHECKS integralmente conformes."
         else:

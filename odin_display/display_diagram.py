@@ -114,6 +114,11 @@ class DisplayDiagram(QWidget):
                 p.drawPolygon(segment_polygon(rect.adjusted(-1,-1,1,1)))
             p.setBrush(color)
             p.drawPolygon(segment_polygon(rect))
+            if reading and reading.failed:
+                p.setPen(QPen(QColor("#ffffff"),2))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPolygon(segment_polygon(rect.adjusted(-2,-2,2,2)))
+                p.setPen(Qt.PenStyle.NoPen)
         if not self._readings:
             p.setPen(QColor("#94a3b8"))
             p.drawText(QRectF(self.rect()).adjusted(8,0,-8,-3),

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from .checks import ON, OFF, UNKNOWN
 
-COLORS = {"on":"#22c55e","off":"#ef4444","pending":"#fb923c"}
+COLORS = {"on":"#22c55e","off":"#ef4444","pending":"#fb923c","ng":"#ff1744"}
 WORDS = {ON:"ACESO",OFF:"APAGADO",UNKNOWN:"INCERTO"}
 
 
@@ -12,14 +12,17 @@ class MaskReading:
     roi: tuple
     observed: str
     expected: str
+    failed: bool = False
 
     @property
     def color(self):
+        if self.failed:
+            return COLORS['ng']
         return COLORS[self.observed] if self.observed in (ON,OFF) and self.observed == self.expected else COLORS["pending"]
 
     @property
     def label(self):
-        name = self.id.removeprefix("MASK_")
+        name = ("NG " if self.failed else "") + self.id.removeprefix("MASK_")
         if self.observed == UNKNOWN:
             return name + " ?"
         if self.observed != self.expected:
@@ -60,8 +63,9 @@ def build_view(sequence, sampled_phase=None):
         return InspectionView(headline,tone,"Câmera ao vivo — sem leitura atual")
     expected = ({mid:OFF for mid in s.ids} if sampled_phase == -1
                 else checks[sampled_phase]["states"])
+    failed = {mid for mid,_,_ in s.failed} if s.status == "NG" else set()
     masks = tuple(MaskReading(m["id"],tuple(m["roi"]),
-                s.observed.get(m["id"],UNKNOWN),expected[m["id"]]) for m in s.plan["masks"])
+                s.observed.get(m["id"],UNKNOWN),expected[m["id"]],m["id"] in failed) for m in s.plan["masks"])
     name = "PLACA OFF" if sampled_phase == -1 else "CHECK "+checks[sampled_phase]["name"]
     correct = sum(m.observed == m.expected for m in masks)
     uncertain = sum(m.observed == UNKNOWN for m in masks)
@@ -69,6 +73,8 @@ def build_view(sequence, sampled_phase=None):
     extra_on = sum(m.observed == ON and m.expected == OFF for m in masks)
     caption = (f"Display digital | Leitura: {name} | {correct}/{len(masks)} conformes | "
                f"{uncertain} incertos | {missing_on} faltam acender | {extra_on} faltam apagar")
+    if failed:
+        caption += " | NG: " + "; ".join(m.label for m in masks if m.failed)
     if s.terminal:
         caption = "ÚLTIMO FRAME JULGADO (congelado) | "+caption
     return InspectionView(headline,tone,caption,masks)
