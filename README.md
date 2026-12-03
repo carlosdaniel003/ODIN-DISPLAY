@@ -95,3 +95,17 @@ Salvar configuração do suporte não ativa o modo automático: após salvar ref
 Diagnóstico: a UI distingue pausa por presença incerta de incerteza de segmento; Copiar debug inclui os últimos 160 eventos de leitura, amostras/limites e distâncias do suporte. Não altera o classificador de segmentos nem critérios OK/NG.
 
 Estado ocioso dos CHECKS: a mensagem usa a mesma carga e validação (incluindo híbrido) do início da sequência, atualizada em eventos de configuração/geometria e antes de iniciar. Limpar resultado ou retirar placa não apaga a informação validada nem acessa disco por frame. Erros reais exibem pendências específicas; uma mensagem de prontidão não aprova placa nem substitui nova validação no início. Nenhuma mudança de receita ou limites.
+
+## Alinhamento automático das máscaras — etapa 1 (diagnóstico offline)
+
+Instale as dependências atualizadas (NumPy e OpenCV headless). Tire uma foto do RECORTE com o mesmo CHECK da referência salva, sem modificar o recorte, e execute no PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_mask_alignment.py" -v
+.\.venv\Scripts\python.exe -m odin_display.alignment_probe --check HI --image "C:\caminho\foto_RECORTE.png" --output "alinhamento_HI.png"
+```
+
+Substitua HI pelo nome do CHECK correspondente à captura (ou OFF para a referência placa OFF). O comando lê recipe.zip local, com verificação das fotos; `--recipe` aceita outro caminho explícito. O PNG opcional é novo, sem sobrescrita: contornos laranja originais e verdes propostos. O JSON informa matriz referência→imagem atual, número de âncoras/correspondências/inliers, erro residual, ângulo e tempo de estimativa; accepted significa somente alinhamento geométrico proposto. Imagem sem contraste ou correspondências confiáveis retorna rejeição. Não identifica fase, não modifica nenhuma máscara e não aprova ou reprova a placa. Funciona sem abrir a câmera. Não envia fotos ao GitHub.
+
+Parâmetros iniciais em pixels nativos: até 8 px no centro, 2° de rotação, 14 px nos cantos, busca local ±12 px, pelo menos cinco correspondências distribuídas e 70% das correspondências/50% das âncoras em consenso. O erro RMS interno máximo é 1,3 px; não é uma medida independente de precisão. Não há correção de escala/perspectiva. Sem textura suficiente no OFF ou HI, pode recusar mesmo uma placa correta. Textura do fundo e padrões repetidos ainda podem enganar o registro; a etapa 2 deve testar imagens reais independentes, deslocamentos e defeitos. Não conectado ao motor de inspeção; nenhum efeito no modo manual ou automático.

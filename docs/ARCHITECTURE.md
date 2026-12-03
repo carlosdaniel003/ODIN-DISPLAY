@@ -65,3 +65,8 @@ Diagnóstico: a UI distingue pausa por presença incerta de incerteza de segment
 - fixture_store.py: rascunho e calibração ativa persistidos em JSON atômico por geometria, backups antes de substituição/invalidação; fixture_reader.py: separa contexto original e recorte nativo do mesmo frame. Sem acesso ao disco por frame.
 
 Estado ocioso dos CHECKS: a mensagem usa a mesma carga e validação (incluindo híbrido) do início da sequência, atualizada em eventos de configuração/geometria e antes de iniciar. Limpar resultado ou retirar placa não apaga a informação validada nem acessa disco por frame. Erros reais exibem pendências específicas; uma mensagem de prontidão não aprova placa nem substitui nova validação no início. Nenhuma mudança de receita ou limites.
+
+### Registro geométrico experimental — etapa 1
+
+- mask_alignment.py: NumPy/OpenCV headless, amostragem V nativa, correlação normalizada de pequenas vizinhanças ancoradas nas ROIs, uma correspondência por máscara, consenso determinístico com ajuste rígido SVD, validação de distribuição, ambiguidade, limites e cobertura das máscaras. Retorna matriz única e polígonos temporários, sem alterar receita nem produzir decisão.
+- alignment_probe.py: CLI offline; lê fotos verificadas de recipe.zip, seleção explícita da mesma fase, JSON e PNG opcional local, sem escrever no arquivo de receita. Sem ligação com timer, Sequence, presença ou UI. Testes sintéticos separados; imagens reais não versionadas. Próximas etapas exigem validação física e autorização.
