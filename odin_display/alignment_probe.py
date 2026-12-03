@@ -12,6 +12,7 @@ import numpy as np
 from .mask_alignment import Alignment, estimate_alignment, mask_polygons
 from .reference_store import ReferenceStore
 from .recipe_store import check_structure
+from .display_geometry_model import compile_atlas, align_atlas
 
 
 def default_recipe():
@@ -82,7 +83,7 @@ def photometry_summary(samples,states):
     return summary
 
 
-def probe(recipe,image,check,output=None):
+def probe(recipe,image,check,output=None,*,version=4):
     plan,images=ReferenceStore(recipe).load(True)
     if plan is None:
         raise ValueError("Receita não encontrada. Informe --recipe se necessário.")
@@ -101,12 +102,30 @@ def probe(recipe,image,check,output=None):
         raise ValueError("Fotografia de referência não disponível para "+check)
     reference=decode(data)
     current=decode(Path(image).read_bytes())
-    started=time.perf_counter()
-    result=estimate_alignment(reference,current,plan["masks"],off=check.casefold()=="off")
+    atlas_details=None
+    compile_ms=0.
+    if version==4 and check.casefold()!="off":
+        references=[]
+        for c in plan["checks"]:
+            digest=(c.get("reference_image") or {}).get("sha256")
+            if digest in images:
+                references.append((c["name"],decode(images[digest]),c["states"]))
+        started=time.perf_counter()
+        atlas=compile_atlas(plan["masks"],references)
+        compile_ms=(time.perf_counter()-started)*1000
+        started=time.perf_counter()
+        result,atlas_details=align_atlas(atlas,current,plan["masks"])
+    else:
+        started=time.perf_counter()
+        result=estimate_alignment(reference,current,plan["masks"],off=check.casefold()=="off")
     elapsed=(time.perf_counter()-started)*1000
-    report={"schema":"odin-alignment-probe-v3","check":check,"accepted":result.accepted,
+    report={"schema":f"odin-alignment-probe-v{version}","check":check,"accepted":result.accepted,
             "mask_count":len(plan["masks"]),"elapsed_ms":round(elapsed,2),
             **asdict(result),"diagnostic_only":True}
+    if version==4:
+        report["atlas_compile_ms"]=round(compile_ms,2)
+        report["atlas"]=atlas_details
+        report["matrix_coordinates"]="nominal_masks_to_current" if atlas_details is not None else "reference_to_current"
     if result.accepted:
         report["mask_samples"]=compare_samples(reference,current,plan["masks"],result)
         report["photometry_summary"]=photometry_summary(report["mask_samples"],states)
@@ -136,11 +155,12 @@ def main(argv=None):
     parser.add_argument("--check",required=True,help="Nome do mesmo CHECK da foto atual, ou OFF")
     parser.add_argument("--output",type=Path,help="PNG novo: máscaras originais laranja, propostas verdes")
     parser.add_argument("--report",type=Path,help="JSON completo novo; terminal exibe resumo compacto")
+    parser.add_argument("--version",type=int,choices=(3,4),default=4,help="Comparar V3 e V4 offline")
     args=parser.parse_args(argv)
     try:
         if args.report is not None and (args.report.suffix.lower()!=".json" or args.report.exists()):
             raise ValueError("Informe um caminho JSON novo para --report.")
-        report=probe(args.recipe or default_recipe(),args.image,args.check,args.output)
+        report=probe(args.recipe or default_recipe(),args.image,args.check,args.output,version=args.version)
         if args.report is not None:
             with args.report.open("x",encoding="utf-8") as handle:
                 json.dump(report,handle,ensure_ascii=False,indent=2,allow_nan=False)
