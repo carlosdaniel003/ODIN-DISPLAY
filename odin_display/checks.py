@@ -2,6 +2,7 @@
 import math
 from copy import deepcopy
 from dataclasses import dataclass
+from .blink_policy import BlinkEvidence, is_blinking, MIN_PULSE
 
 ON = "on"
 OFF = "off"
@@ -140,6 +141,8 @@ def validation_issues(plan, hybrid=None):
             errors.append(ValidationIssue(f"{name}: padrão idêntico a outro CHECK.",
                                           checks=(patterns[pattern],i),action="Confira os estados esperados dos dois CHECKS."))
         patterns.setdefault(pattern,i)
+        if "blinking" in c and type(c["blinking"]) is not bool:
+            errors.append(ValidationIssue(f"{name}: modo intermitente inválido.",checks=(i,)))
         ms = c.get("stable_ms", 300)
         if type(ms) is not int or not 200 <= ms <= 5000:
             errors.append(ValidationIssue(f"{name}: estabilidade fora de 200–5000 ms.",
@@ -177,6 +180,8 @@ class Sequence:
         self.auto_ng = bool(auto_ng)
         self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
         self.ng_source = None
+        self.blink = BlinkEvidence()
+        self.blink_dark = False
         self._targets = tuple(tuple(c["states"][mid] for mid in self.ids) for c in self.plan["checks"])
         self._calibrated = frozenset(mid for mid,limits in self.limits.items() if limits is not None)
         self.index = 0
@@ -201,6 +206,7 @@ class Sequence:
         return None if self.terminal else self.plan["checks"][self.index]
 
     def reset_stability(self):
+        self.blink.reset()
         self.pattern = self.since = None
         self.count = 0
         self.auto_diagnostic = {"reason":"waiting" if self.auto_ng else "disabled"}
@@ -212,9 +218,10 @@ class Sequence:
             self.confirmed_pattern = None
             self.observed = {}
             self.evidence = {}
+            self.blink_dark = False
 
     def confirm_phase(self, pattern=None):
-        if self.status != "AGUARDANDO":
+        if self.status != "AGUARDANDO" or (is_blinking(self.current) and self.blink_dark):
             return
         observed = tuple(self.observed.get(mid, UNKNOWN) for mid in self.ids)
         if pattern is None:
@@ -249,6 +256,17 @@ class Sequence:
             else:
                 self.observed[mid] = classify(readings.get(mid), self.limits[mid])
                 self.evidence[mid] = {"reason":"same_mask","reading":readings.get(mid),"limits":self.limits[mid]}
+        blinking = phase >= 0 and is_blinking(self.current)
+        self.blink_dark = False
+        # OFF during a blink must be optically verified. Hybrid masks use
+        # their board-OFF exemplar only when all individually read bits are OFF.
+        if blinking and all(self.observed[mid] == OFF for mid in self.ids if mid not in self.hybrid):
+            dark_evidence = {mid:assess(model,(spatial or {}).get(mid),-1)
+                             for mid,model in self.hybrid.items()}
+            if all(state == OFF for state,_ in dark_evidence.values()):
+                self.blink_dark = True
+                for mid,(state,evidence) in dark_evidence.items():
+                    self.observed[mid],self.evidence[mid] = state,evidence
         pattern = tuple(self.observed[mid] for mid in self.ids)
         if self.confirmed and pattern != self.confirmed_pattern:
             self.confirmed = False
@@ -260,6 +278,25 @@ class Sequence:
         else:
             self.count += 1
         duration = .30 if self.status == "ARMAR_OFF" else self.current["stable_ms"]/1000
+        # Track every distinct sample, including the legitimate dark interval.
+        blink_reject = False
+        if blinking and self.auto_ng and not self.confirmed:
+            from .auto_ng import assess_candidate
+            diagnostic = assess_candidate(self.ids,self._targets,self.index,pattern,self._calibrated)
+            kind = "off" if self.blink_dark else diagnostic["reason"]
+            # Only a verified full OFF may bridge two lit windows.
+            if kind == "off" and not self.blink_dark:
+                kind = "unknown"
+            if pattern == self._targets[self.index]:
+                kind = "correct"
+            elapsed = now-self.since
+            required = max(duration,MIN_PULSE)
+            blink_reject = self.blink.observe(pattern,now,kind,
+                self.count >= 3 and elapsed+1e-9 >= required)
+            self.auto_diagnostic = {**diagnostic,"reason":kind if kind != "correct" else "waiting",
+                                    "blinking":True,"pulses":2 if blink_reject else self.blink.pulses,
+                                    "stable_ms":round(elapsed*1000),"required_ms":round(required*1000),
+                                    "frames":self.count}
         if self.count < 3 or now - self.since + 1e-9 < duration:
             return
         if self.status == "ARMAR_OFF":
@@ -284,6 +321,10 @@ class Sequence:
         if self.confirmed:
             if failures:
                 self._reject(failures,"manual")
+            return
+        if blinking:
+            if blink_reject and failures:
+                self._reject(failures,"auto_blink")
             return
         if self.auto_ng:
             from .auto_ng import assess_candidate, MIN_STABLE_SECONDS, MIN_FRAMES

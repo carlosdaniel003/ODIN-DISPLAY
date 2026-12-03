@@ -11,6 +11,7 @@ from .checks import new_plan
 from .check_progress_widget import CheckProgressWidget
 from .inspection_visual import build_view
 from .auto_ng import REASONS
+from .blink_policy import is_blinking
 
 
 class InspectionPanel(QGroupBox):
@@ -111,6 +112,7 @@ class InspectionPanel(QGroupBox):
             self.running and self.sequence.status == "AGUARDANDO"
             and not self.sequence.confirmed and bool(self.sequence.observed)
             and self._visual_phase == self.sequence.index
+            and not self.sequence.blink_dark
             and all(v != UNKNOWN for v in self.sequence.observed.values())
         )
         self.stop_button.setEnabled(self.running)
@@ -160,7 +162,7 @@ class InspectionPanel(QGroupBox):
         self.debug_button.setText("Debug copiado")
 
     def confirm(self):
-        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index:
+        if not self.running or self.sequence.status != "AGUARDANDO" or self._visual_phase != self.sequence.index or self.sequence.blink_dark:
             return
         name = self.sequence.current["name"] if self.sequence.current else ""
         pattern = tuple(self.sequence.observed.get(mid, UNKNOWN) for mid in self.sequence.ids)
@@ -251,7 +253,9 @@ class InspectionPanel(QGroupBox):
             expected = s.current["states"]
             correct = sum(s.observed.get(mid) == value for mid,value in expected.items())
             unknown = sum(s.observed.get(mid,UNKNOWN) == UNKNOWN for mid in expected)
-            if s.count == 0:
+            if is_blinking(s.current) and s.blink_dark:
+                detail = f"{s.current['name']} | Intervalo apagado normal — aguardando próximo pulso"
+            elif s.count == 0:
                 detail = f"Analisando {s.current['name']} | Aguardando novas leituras"
             else:
                 detail = f"Analisando {s.current['name']} | {correct}/{len(expected)} conformes | {unknown} incertos"
@@ -260,6 +264,8 @@ class InspectionPanel(QGroupBox):
             elif s.auto_ng:
                 diagnostic = s.auto_diagnostic
                 detail += " | " + REASONS.get(diagnostic["reason"],"Aguardando fase.")
+                if diagnostic.get("blinking"):
+                    detail += f" | Pulsos NG confirmados: {diagnostic['pulses']}/2"
                 if diagnostic["reason"] == "candidate":
                     detail += f" {diagnostic['stable_ms']}/{diagnostic['required_ms']} ms"
             else:
@@ -267,7 +273,7 @@ class InspectionPanel(QGroupBox):
         elif s.status == "NG":
             words = {ON:"ACESO",OFF:"APAGADO"}
             detail = "; ".join(f"{mid}: esperado {words[e]}, observado {words[o]}" for mid,e,o in s.failed)
-            detail = ("NG automático visual | " if s.ng_source == "auto_visual" else "NG confirmado | ") + detail
+            detail = ("NG automático por pulsos | " if s.ng_source == "auto_blink" else "NG automático visual | " if s.ng_source == "auto_visual" else "NG confirmado | ") + detail
         elif s.status == "OK":
             detail = "Todos os CHECKS integralmente conformes."
         else:

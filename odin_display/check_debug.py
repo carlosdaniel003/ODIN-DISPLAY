@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPush
 
 from .checks import calibration_details, validate, MIN_GAP
 from .hybrid import describe_models
+from .blink_policy import is_blinking
 
 
 def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
@@ -30,7 +31,7 @@ def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
         "board_off_sample_count": len(plan.get("board_off", {})),
         "board_off_photo_saved": bool(plan.get("board_off_image")),
         "checks": [
-            {"name": c.get("name"), "stable_ms": c.get("stable_ms"),
+            {"name": c.get("name"), "stable_ms": c.get("stable_ms"), "blinking": is_blinking(c),
              "states": c.get("states", {}), "reference_sample_count": len(c.get("reference", {})),
              "photo_saved": bool(c.get("reference_image")),
              "photo_captured_at": (c.get("reference_image") or {}).get("captured_at")}

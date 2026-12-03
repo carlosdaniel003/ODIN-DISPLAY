@@ -21,3 +21,5 @@ Edição visual: geometria de máscaras é comum a todos os CHECKS; alteração 
 Diagnóstico visual: validação estruturada compartilhada entre editor e início da sequência, sem critérios paralelos. Cores de estado esperado não significam aprovação; mostrar bloqueios e avisos de referência separadamente.
 
 Visualização principal: câmera limpa e desenho vetorial independente, ligado às máscaras por ID e geometria. Usar a fase pré-feed da última leitura no desenho, sem pintar observações sobre frames diferentes. Faixa de aprovação deriva exclusivamente dos resultados da Sequence. Sem leitura, segmentos neutros. Sem novo timer ou classificador.
+
+CHECK intermitente: não reprovar pelo apagamento normal, confirmar mesmo candidato em duas janelas acesas separadas por OFF comprovado; preservar todas as proteções de identidade visual. Não acumular evidência após perda de frames ou alteração do candidato.

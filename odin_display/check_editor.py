@@ -5,11 +5,13 @@ import json
 from PyQt6.QtCore import QByteArray, QBuffer, QIODevice, Qt
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox,
     QPushButton, QSpinBox, QVBoxLayout, QFileDialog,
 )
 
 from .checks import ON, OFF, calibration_details, valid_sample
+from .blink_policy import is_blinking
 from .check_diagnostics import diagnose
 from .reference_store import image_key, referenced_images
 from .recipe_store import from_debug, clean_empty_recipe, remove_check
@@ -60,6 +62,10 @@ class CheckEditor(QDialog):
         self.stable.valueChanged.connect(self._set_stable)
         top.addWidget(QLabel("Estabilidade:"))
         top.addWidget(self.stable)
+        self.blinking = QCheckBox("Intermitente")
+        self.blinking.setToolTip("Display pisca: valida NG em dois pulsos separados por OFF.")
+        self.blinking.toggled.connect(self._set_blinking)
+        top.addWidget(self.blinking)
         layout.addLayout(top)
         self.reference_label = QLabel()
         self.reference_label.setWordWrap(True)
@@ -216,6 +222,10 @@ class CheckEditor(QDialog):
         self.canvas.cancel_gesture()
         self._refresh_checks(i)
 
+    def _set_blinking(self, enabled):
+        if not self._building and self._current():
+            self._current()["blinking"] = bool(enabled)
+
     def _set_stable(self, ms):
         if not self._building and self._current():
             self._current()["stable_ms"] = ms
@@ -276,6 +286,8 @@ class CheckEditor(QDialog):
         self.capture_button.setText(f"Capturar referência {c['name']}" if c else "Capturar referência CHECK")
         self.stable.setEnabled(c is not None)
         self.stable.setValue(c.get("stable_ms",300) if c else 300)
+        self.blinking.setEnabled(c is not None)
+        self.blinking.setChecked(is_blinking(c) if c else False)
         self.canvas.masks = self.plan["masks"]
         self.canvas.states = c["states"] if c else {}
         index = self.selector.currentIndex()

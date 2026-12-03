@@ -1,6 +1,7 @@
 """Read-only view of one evaluated frame and the authoritative CHECK results."""
 from dataclasses import dataclass
 from .checks import ON, OFF, UNKNOWN
+from .blink_policy import is_blinking
 
 COLORS = {"on":"#22c55e","off":"#ef4444","pending":"#fb923c","ng":"#ff1744"}
 WORDS = {ON:"ACESO",OFF:"APAGADO",UNKNOWN:"INCERTO"}
@@ -61,7 +62,8 @@ def build_view(sequence, sampled_phase=None):
         tone = "ok" if last else "active"
     if sampled_phase is None:
         return InspectionView(headline,tone,"Câmera ao vivo — sem leitura atual")
-    expected = ({mid:OFF for mid in s.ids} if sampled_phase == -1
+    dark_interval = sampled_phase >= 0 and is_blinking(checks[sampled_phase]) and s.blink_dark
+    expected = ({mid:OFF for mid in s.ids} if sampled_phase == -1 or dark_interval
                 else checks[sampled_phase]["states"])
     failed = {mid for mid,_,_ in s.failed} if s.status == "NG" else set()
     masks = tuple(MaskReading(m["id"],tuple(m["roi"]),
@@ -73,6 +75,10 @@ def build_view(sequence, sampled_phase=None):
     extra_on = sum(m.observed == ON and m.expected == OFF for m in masks)
     caption = (f"Display digital | Leitura: {name} | {correct}/{len(masks)} conformes | "
                f"{uncertain} incertos | {missing_on} faltam acender | {extra_on} faltam apagar")
+    if dark_interval:
+        caption += " | INTERVALO APAGADO NORMAL"
+    if s.auto_diagnostic.get("blinking"):
+        caption += f" | Pulsos NG: {s.auto_diagnostic['pulses']}/2"
     if failed:
         caption += " | NG: " + "; ".join(m.label for m in masks if m.failed)
     if s.terminal:

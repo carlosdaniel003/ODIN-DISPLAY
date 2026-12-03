@@ -35,6 +35,7 @@ def check_structure(plan):
                 or not c["name"].strip() or c["name"].casefold() in names
                 or not isinstance(c.get("states"),dict)
                 or any(mid not in ids or state not in (ON,OFF) for mid,state in c["states"].items())
+                or ("blinking" in c and type(c["blinking"]) is not bool)
                 or type(c.get("stable_ms")) is not int or not 200 <= c["stable_ms"] <= 5000):
             raise ValueError("CHECK inválido na receita.")
         names.add(c["name"].casefold())
@@ -88,7 +89,7 @@ def from_debug(data):
     p = new_plan()
     p["masks"] = [{"id":m["mask_id"],"roi":m["roi"],"manual":{}} for m in data["masks"]]
     p["checks"] = [{"name":c["name"],"states":c["states"],"stable_ms":c["stable_ms"],
-                    "reference":{}} for c in data["checks"]]
+                    "reference":{}, **({"blinking":c["blinking"]} if "blinking" in c else {})} for c in data["checks"]]
     numbers = [int(m["id"].split("_")[-1]) for m in p["masks"]
                if re.fullmatch(r"MASK_\d+",m["id"])]
     p["next_mask"] = max(numbers,default=0)+1

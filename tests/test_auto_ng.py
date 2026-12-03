@@ -8,7 +8,7 @@ def plan():
     p=new_plan()
     p["masks"]=[{"id":str(i),"roi":[i*.12,0,.1,.2],"manual":{ON:[230,250],OFF:[5,20]}} for i in range(8)]
     for name,pattern in (("HI","11000000"),("BLUE","00111100"),("FM","10000011")):
-        p["checks"].append({"name":name,"states":{str(i):ON if v=="1" else OFF for i,v in enumerate(pattern)},"reference":{},"stable_ms":300})
+        p["checks"].append({"name":name,"states":{str(i):ON if v=="1" else OFF for i,v in enumerate(pattern)},"reference":{},"stable_ms":300,"blinking":False})
     return p
 
 
