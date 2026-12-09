@@ -1,4 +1,4 @@
-"""Compatible entry point for HI V2; shared training engine."""
+"""Compatible entry point for active HI; shared training engine."""
 from .neural_training import main, train
 
 

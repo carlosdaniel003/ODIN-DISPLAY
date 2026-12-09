@@ -76,7 +76,7 @@ class ExpertRetrainingTests(unittest.TestCase):
         validate.assert_called_once()
         usb = result["models"][2]
         self.assertEqual(usb["status"],"CANDIDATO_VALIDADO")
-        self.assertEqual(usb["candidate_model"],"USB V3")
+        self.assertEqual(usb["candidate_model"],"USB V4")
         self.assertEqual(usb["evaluation"]["correct"],7)
         self.assertFalse(result["activated"])
         self.assertEqual(result["final_errors"],[])
@@ -116,14 +116,14 @@ class ExpertRetrainingTests(unittest.TestCase):
 
     def test_existing_candidates_preserved(self):
         spec = self.registry.spec("USB")
-        existing = self.root / "reports" / "usb_v3"
+        existing = self.root / "reports" / "usb_v4"
         existing.mkdir()
         (existing/spec.model_filename).write_bytes(b"previous")
-        self.assertEqual(next_output(self.root,spec).name,"usb_v4")
+        self.assertEqual(next_output(self.root,spec).name,"usb_v5")
         with patch("odin_display.retrain_experts.train",side_effect=self.train), \
              patch("odin_display.retrain_experts.validate_candidate",side_effect=self.evaluate):
             result = self.run_lot()
-        self.assertEqual(result["models"][2]["candidate_model"],"USB V4")
+        self.assertEqual(result["models"][2]["candidate_model"],"USB V5")
         self.assertEqual((existing/spec.model_filename).read_bytes(),b"previous")
 
     def test_all_preserved_never_train(self):

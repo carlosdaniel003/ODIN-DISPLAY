@@ -16,7 +16,7 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 
 ### Neural
 
-- neural_contract.py: contratos HI V2, BT V1, USB (arquitetura UsbExpertV1, pesos V2), FM V1 e AUX V1, cada um com quatro classes, limiar de exibição comum de 90%.
+- neural_contract.py: contratos estruturais HiExpertV2, BtExpertV1, UsbExpertV1, FmExpertV1 e AuxExpertV1; pesos ativos HI V3, BT V2, USB V3, FM V2 e AUX V2, cada um com quatro classes, limiar de exibição comum de 90%.
 - expert_registry.py: HI, BT, USB, FM e AUX registrados em ordem fixa; carregamento tardio. neural_sequence.py: confirmação visual temporal. board_cycle.py: política pura de avanço, OK e NG travado até OFF estável.
 - neural_model.py: CNN compartilhada com treino, quatro convoluções, pooling adaptativo e saída de quatro classes. V=max(RGB)/255.
 - neural_inference.py: checkpoint local experimental, weights_only, CPU, validação de arquitetura/classes/tamanho/pesos finitos; eval/inference_mode, sem redimensionar.
@@ -37,7 +37,7 @@ Na etapa 6 foram retirados os módulos de máscaras, CHECKS, suporte, receitas, 
 
 ## Especialista BT V1 — treino offline
 
-neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com aliases HI preservados. neural_dataset.py recebe spec explícita (default HI), prioriza OFF, mantém todos os NG; scan usa os mesmos hashes V. DisplayExpert é a CNN compartilhada, HiExpert mantém a construção e chaves state_dict da HI V2. neural_training.py centraliza otimização, balanceamento, avaliação e persistência por spec; train_hi.py e train_bt.py são entradas finas. BT usa quatro classes BLUETOOTH/OUTRO_OK/DEFEITO/OFF, checkpoint BtExpertV1 em reports/bt_v1/bt_expert.pt e relatório separado. Falha da meta BT retorna 1, não aprova modelo; treino HI mantém semântica anterior. Treino compartilhado, integração descrita abaixo; validador HI inalterado.
+neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com aliases HI preservados. neural_dataset.py recebe spec explícita (default HI), prioriza OFF, mantém todos os NG; scan usa os mesmos hashes V. DisplayExpert é a CNN compartilhada, HiExpert mantém a construção e chaves state_dict da HI V2. neural_training.py centraliza otimização, balanceamento, avaliação e persistência por spec; train_hi.py e train_bt.py são entradas finas. BT usa quatro classes BLUETOOTH/OUTRO_OK/DEFEITO/OFF, checkpoint BtExpertV1 em reports/bt_v2/bt_expert.pt e relatório separado. Falha da meta BT retorna 1, não aprova modelo; treino HI mantém semântica anterior. Treino compartilhado, integração descrita abaixo; validador HI inalterado.
 
 ## Integração BT V1
 
@@ -45,15 +45,15 @@ ExpertPredictor valida spec específica; HiPredictor/BtPredictor/UsbPredictor/Fm
 
 ## Especialista USB — treino offline e ativação V2
 
-USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 (schema odin-usb-expert-v1) e caminho ativo reports/usb_v2/usb_expert.pt. A V1 permanece em reports/usb_v1, sem fallback automático. O diretório da V2 é também o default protegido de treino; futuras versões devem usar saída nova explícita. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. Treinamento e pesos HI/BT permanecem inalterados. UsbPredictor e registro USB ativados na sequência HI → BT → USB → FM → AUX; validação física pendente.
+USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 (schema odin-usb-expert-v1) e caminho ativo reports/usb_v3/usb_expert.pt. A V1 permanece em reports/usb_v1, sem fallback automático. O diretório ativo da V3 é também o default protegido de treino; futuras versões devem usar saída nova explícita. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. Treinamento e pesos HI/BT permanecem inalterados. UsbPredictor e registro USB ativados na sequência HI → BT → USB → FM → AUX; validação física pendente.
 
 ## Especialista FM V1 — treino offline e integração
 
-FM_SPEC em neural_contract.py define alvo 01_OK_FM, classes FM/OUTRO_OK/DEFEITO/OFF, arquitetura FmExpertV1, schema odin-fm-expert-v1 e saída reports/fm_v1/fm_expert.pt. train_fm.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. FmPredictor usa o mesmo carregador, com validação específica de FM; registro inclui FM após USB. Painel reutiliza as quatro barras e progresso, controlador compartilhado inalterado. Sem alterações na câmera ou pesos HI/BT/USB. Validação física pendente.
+FM_SPEC em neural_contract.py define alvo 01_OK_FM, classes FM/OUTRO_OK/DEFEITO/OFF, arquitetura FmExpertV1, schema odin-fm-expert-v1 e saída ativa reports/fm_v2/fm_expert.pt. train_fm.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. FmPredictor usa o mesmo carregador, com validação específica de FM; registro inclui FM após USB. Painel reutiliza as quatro barras e progresso, controlador compartilhado inalterado. Sem alterações na câmera ou pesos HI/BT/USB. Validação física pendente.
 
 ## Especialista AUX V1 — treino offline e integração
 
-AUX_SPEC em neural_contract.py define alvo 01_OK_AUX, classes AUX/OUTRO_OK/DEFEITO/OFF, arquitetura AuxExpertV1, schema odin-aux-expert-v1 e saída reports/aux_v1/aux_expert.pt. train_aux.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. AuxPredictor usa o carregador comum e contrato AUX; registro inclui AUX após FM. Painel reutiliza quatro barras e progresso; controlador, câmera e pesos HI/BT/USB/FM inalterados. Confirmações alimentam o julgamento visual da sequência, não homologação. Validação física e independente pendente, especialmente defeitos AUX.
+AUX_SPEC em neural_contract.py define alvo 01_OK_AUX, classes AUX/OUTRO_OK/DEFEITO/OFF, arquitetura AuxExpertV1, schema odin-aux-expert-v1 e saída ativa reports/aux_v2/aux_expert.pt. train_aux.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. AuxPredictor usa o carregador comum e contrato AUX; registro inclui AUX após FM. Painel reutiliza quatro barras e progresso; controlador, câmera e pesos HI/BT/USB/FM inalterados. Confirmações alimentam o julgamento visual da sequência, não homologação. Validação física e independente pendente, especialmente defeitos AUX.
 
 ## Política de ciclo visual
 
@@ -66,3 +66,7 @@ neural_evaluation.py centraliza evaluate, summarize e latency_stats, parametriza
 ## Retreinamento seletivo em lote
 
 retrain_experts.py valida o relatório de auditoria contra ExpertRegistry, hashes dos checkpoints ativos e identidade (caminho, hash V, classe) dos recortes atuais. Preflight de todos os especialistas antes de treinamento; reusa scan/validate_training, neural_training.train e ExpertPredictor/neural_evaluation.evaluate. Apenas RETREINAR gera candidato em diretório versionado novo; arquitetura e schema do checkpoint preservados. Avaliação pós-gravação exige todas as classes e todos os recortes corretos com limiar original. Verifica novamente dataset/pesos ativos ao final; resumo local exclusivo com hashes, métricas e estados. Sem alterações em câmera, registro, política de ciclo, pesos ativos ou treinamento dos preservados. Não é teste independente, não ativa automaticamente.
+
+## Ativação do lote de 09/12/2026
+
+Diretórios ativos são declarados em ExpertSpec; o registro deriva MODEL_NAMES desses diretórios e neural_inference deriva MODEL_LABELS do registro. Sem duplicar a versão em mensagens. Defaults de validate_hi seguem HI_SPEC; o schema permanece odin-hi-expert-v2 por compatibilidade estrutural. Os cinco contratos, CNN, sequência, política de ciclo e limiar permanecem inalterados. Pesos anteriores ficam locais, sem fallback. Relatório local indica 140/140 avaliações corretas; hashes e reauditoria devem ser conferidos no equipamento. Sem validação independente.

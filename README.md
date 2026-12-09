@@ -1,6 +1,6 @@
 # ODIN DISPLAY
 
-Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V2 → FM V1 → AUX V1. Sem configuração de CHECKS, máscaras, receita fotométrica ou suporte. Julgamento visual experimental OK/NG da sequência.
+Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V3 → BT V2 → USB V3 → FM V2 → AUX V2. Sem configuração de CHECKS, máscaras, receita fotométrica ou suporte. Julgamento visual experimental OK/NG da sequência.
 
 ## Executar no Windows
 
@@ -21,7 +21,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-neural.txt --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Copie o checkpoint AUX V1 para `reports/aux_v1/aux_expert.pt`, o checkpoint FM V1 para `reports/fm_v1/fm_expert.pt`, o checkpoint USB V2 para `reports/usb_v2/usb_expert.pt`, o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
+Copie os checkpoints validados AUX V2 para `reports/aux_v2/aux_expert.pt`, FM V2 para `reports/fm_v2/fm_expert.pt`, USB V3 para `reports/usb_v3/usb_expert.pt`, BT V2 para `reports/bt_v2/bt_expert.pt` e HI V3 para `reports/hi_v3/hi_expert.pt`, com o relatório HI em `reports/hi_v3/report.json`. Preserve as versões anteriores; não retreine para ativar pesos já existentes. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
 
 ## Operação
 
@@ -29,7 +29,7 @@ Copie o checkpoint AUX V1 para `reports/aux_v1/aux_expert.pt`, o checkpoint FM V
 - Configurações de câmera: formato anunciado pelo driver, foco e exposição quando suportados. Preferência de foco e formato persistem por dispositivo; exposição é da sessão atual. Foco Windows KS atua apenas no dispositivo selecionado, sem segundo stream; faixa/valor não são inventados. A prévia permite ajustar foco; confirme nitidez fisicamente.
 - Rotação e ROI normalizada persistem por câmera; girar redefine ROI. Selecionar recorte usa imagem inteira, ESC ou botão direito cancela. Imagem inteira redefine recorte. Mantenha o recorte nativo exigido pelo checkpoint (660 × 200 no modelo atual).
 - Tirar foto congela o mesmo frame e salva PNG ORIGINAL (inteiro sem rotação adicional) e RECORTE (orientado, nativo, sem sobreposição). ESC/F11 alterna tela cheia; Sair libera câmera.
-- A HI V2 inicia automaticamente após frame recente, fora da GUI, um trabalhador, timer de 100 ms, até 10 análises/s em condições favoráveis, sem fila. Ajustes de câmera/recorte/foto pausam análise; retoma com frame novo. Resultados com mais de 500 ms desde recepção ou de geração anterior não são publicados. Recorte incompatível, modelo ausente ou falha bloqueiam a classificação sem fallback. O processo pode aguardar tarefa CPU corrente ao sair.
+- A HI V3 inicia automaticamente após frame recente, fora da GUI, um trabalhador, timer de 100 ms, até 10 análises/s em condições favoráveis, sem fila. Ajustes de câmera/recorte/foto pausam análise; retoma com frame novo. Resultados com mais de 500 ms desde recepção ou de geração anterior não são publicados. Recorte incompatível, modelo ausente ou falha bloqueiam a classificação sem fallback. O processo pode aguardar tarefa CPU corrente ao sair.
 
 | Classe | Mensagem |
 | --- | --- |
@@ -45,7 +45,7 @@ Copie o checkpoint AUX V1 para `reports/aux_v1/aux_expert.pt`, o checkpoint FM V
 
 Scores Softmax não são confiança calibrada; OFF é aparência visual, não comprovação elétrica ou de presença. O OK/NG representa apenas o julgamento visual da sequência de CHECKS, não aprovação elétrica ou funcional integral. Defeitos inéditos e transições podem ser classificados incorretamente. Uso supervisionado experimental.
 
-## Treinamento HI V2
+## Treinamento HI (contrato HiExpertV2)
 
 Dataset local: somente PNG RECORTE de uma dimensão/orientação; não misture ORIGINAL.
 
@@ -58,10 +58,10 @@ Dataset local: somente PNG RECORTE de uma dimensão/orientação; não misture O
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_hi --audit
-.\.venv\Scripts\python.exe -m odin_display.train_hi --epochs 100 --output reports/hi_v2
+.\.venv\Scripts\python.exe -m odin_display.train_hi --epochs 100 --output reports/hi_v4
 ```
 
-O diretório de saída deve ser novo; nunca sobrescrever pesos existentes. CNN de quatro classes, V=max(RGB)/255, pequenas translações e brilho no treino, sem redimensionar. Deduplica pixels e recusa conflitos; exige todas as classes. Relatório por pasta/imagem e matriz de confusão; parada após cinco épocas perfeitas com score mínimo de 90% ou limite de épocas. Métricas de treino não são teste independente. HI V1 permanece no histórico e pesos locais, não é carregada pela V2.
+O diretório de saída deve ser novo; os exemplos individuais usam uma versão futura, somente se autorizada e ainda inexistente. Nunca sobrescrever pesos existentes. CNN de quatro classes, V=max(RGB)/255, pequenas translações e brilho no treino, sem redimensionar. Deduplica pixels e recusa conflitos; exige todas as classes. Relatório por pasta/imagem e matriz de confusão; parada após cinco épocas perfeitas com score mínimo de 90% ou limite de épocas. Métricas de treino não são teste independente. HI V1 e V2 permanecem no histórico/pesos locais, não são carregadas pela V3.
 
 ## Validação e testes
 
@@ -83,16 +83,16 @@ Relatório deve ser novo. Código 1 indica meta não atingida, 2 erro. INCERTO e
 
 Etapas 1–6: isolamento do motor antigo, interface simplificada, HI V2 contínua, trabalhador neural, ferramentas de validação e limpeza de código legado. A versão anterior à limpeza permanece no commit [a92400b](https://github.com/carlosdaniel003/ODIN-DISPLAY/commit/a92400b3d5bcaaeb3aa70bdceb1e67356036b54990116ac807c43430b4c91e21). Receitas, fotos e calibrações locais não são acessadas ou excluídas pela limpeza. Novos especialistas requerem autorização. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).
 
-## Treinamento BT V1 (offline)
+## Treinamento BT (offline)
 
 Reutilize dataset existente, exclusivamente RECORTES PNG; arquivos com sufixo _ORIGINAL são ignorados no comando BT. Classes independentes: 01_OK_BT = BLUETOOTH; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO. A arquitetura CNN e o motor de treinamento são compartilhados, mas pesos, rótulos e checkpoint são separados. Não retreinar HI.
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_bt --audit
-.\.venv\Scripts\python.exe -m odin_display.train_bt --epochs 100 --output reports/bt_v1
+.\.venv\Scripts\python.exe -m odin_display.train_bt --epochs 100 --output reports/bt_v3
 ```
 
-Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT é carregado somente ao avançar de HI para BT; o validador HI continua exclusivo de HI.
+Saída ativa reports/bt_v2/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT é carregado somente ao avançar de HI para BT; o validador HI continua exclusivo de HI.
 
 ## Sequência neural HI → BT → USB → FM → AUX
 
@@ -104,32 +104,32 @@ Reutilize o dataset de recortes PNG. O especialista USB possui quatro classes: 0
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_usb --audit
-.\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v2
+.\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v4
 ```
 
-Saída V2: reports/usb_v2/usb_expert.pt (contrato UsbExpertV1) e report.json. A V2 já treinada é ativa; preserve a V1 em reports/usb_v1. O identificador de arquitetura e schema do relatório permanecem os mesmos porque as camadas não mudaram. Para um treino futuro autorizado, use outro diretório novo (por exemplo reports/usb_v3), não sobrescreva a V2. Falta de V2 bloqueia USB sem fallback. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.
+Saída ativa V3: reports/usb_v3/usb_expert.pt (contrato UsbExpertV1) e report.json. A V3 é ativa; preserve V1 e V2 em reports/usb_v1 e reports/usb_v2. O identificador de arquitetura e schema do relatório permanecem os mesmos porque as camadas não mudaram. Para um treino futuro autorizado, use outro diretório novo (por exemplo reports/usb_v4), não sobrescreva a V3. Falta de V3 bloqueia USB sem fallback. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.
 
-## Treinamento FM V1 (offline)
+## Treinamento FM (offline)
 
 Reutilize o dataset de recortes PNG. Classes: 01_OK_FM = FM; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive 02_NG_FM. Ignora PNGs _ORIGINAL. Mesma CNN e motor de treinamento, com pesos independentes.
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_fm --audit
-.\.venv\Scripts\python.exe -m odin_display.train_fm --epochs 100 --output reports/fm_v1
+.\.venv\Scripts\python.exe -m odin_display.train_fm --epochs 100 --output reports/fm_v3
 ```
 
-Saída nova: reports/fm_v1/fm_expert.pt (FmExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. A avaliação é reaplicação ao acervo, não teste independente. FM V1 está integrado após USB V2; use o checkpoint existente, sem retreinar. Valide diferentes frequências e capturas inéditas.
+Saída ativa: reports/fm_v2/fm_expert.pt (FmExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. A avaliação é reaplicação ao acervo, não teste independente. FM V2 está integrado após USB V3; use o checkpoint existente, sem retreinar. Valide diferentes frequências e capturas inéditas.
 
-## Treinamento AUX V1 (offline)
+## Treinamento AUX (offline)
 
 Reutilize o dataset de recortes PNG. Classes: 01_OK_AUX = AUX; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive eventual 02_NG_AUX. Ignora PNGs _ORIGINAL. Mesma CNN e motor de treinamento, pesos independentes.
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_aux --audit
-.\.venv\Scripts\python.exe -m odin_display.train_aux --epochs 100 --output reports/aux_v1
+.\.venv\Scripts\python.exe -m odin_display.train_aux --epochs 100 --output reports/aux_v3
 ```
 
-Saída nova: reports/aux_v1/aux_expert.pt (AuxExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. Avaliação por reaplicação ao acervo, não teste independente. AUX V1 está integrado após FM V1; utilize o checkpoint existente, sem retreinar. Ausência de defeitos AUX específicos no dataset limita a validação desse tipo de defeito.
+Saída ativa: reports/aux_v2/aux_expert.pt (AuxExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. Avaliação por reaplicação ao acervo, não teste independente. AUX V2 está integrado após FM V2; utilize o checkpoint existente, sem retreinar. Ausência de defeitos AUX específicos no dataset limita a validação desse tipo de defeito.
 
 ## Ciclo visual OK/NG
 
@@ -154,3 +154,15 @@ Feche o ODIN. Use o relatório de auditoria gerado após a última atualização
 ```
 
 Substitua o caminho de auditoria pelo relatório atual em lotes futuros. O comando confere todos os hashes dos pesos ativos e a identidade dos recortes/rótulos contra a auditoria; se houve mudança ou recomendação VERIFICAR, resolva a causa e audite novamente. Treina somente RETREINAR, um por vez, sobre o acervo inteiro, com seed 42, batch 8, mesma CNN e meta de 100% com score >=90%. Ignora _ORIGINAL. Usa a próxima versão após a maior encontrada em reports/<check>_vN; não sobrescreve nem ativa pesos. Valida os checkpoints gravados com o mesmo preditor da interface e registra resultados, hashes e caminhos no resumo. CANDIDATO_VALIDADO significa aprovação no acervo de treino, não homologação; META_NAO_ATINGIDA ou ERRO não autorizam ativação. Retorno 0: todos preservados ou candidatos validados; 1: meta não atingida; 2: erro técnico. Envie o resumo e os report.json e checkpoints candidatos para revisão antes de ativar. Não altere o dataset durante o lote.
+
+## Versões ativas após o lote de 09/12/2026
+
+| CHECK | Pesos ativos | Backup anterior |
+| --- | --- | --- |
+| HI | reports/hi_v3/hi_expert.pt | reports/hi_v2 |
+| BT | reports/bt_v2/bt_expert.pt | reports/bt_v1 |
+| USB | reports/usb_v3/usb_expert.pt | reports/usb_v2 |
+| FM | reports/fm_v2/fm_expert.pt | reports/fm_v1 |
+| AUX | reports/aux_v2/aux_expert.pt | reports/aux_v1 |
+
+Ativação autorizada com base em lote_20261209_131440.json (28/28 por especialista, 140/140 no conjunto de avaliações). Os arquivos já treinados continuam locais. Compare SHA256 com candidate_sha256 do resumo e execute auditoria geral após atualizar o código. Não há fallback automático. Contratos estruturais e schemas não mudaram; validação no acervo não representa aprovação de produção. Testes de imagens inéditas e defeitos específicos AUX pendentes.

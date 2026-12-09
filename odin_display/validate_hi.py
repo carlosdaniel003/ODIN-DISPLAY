@@ -1,11 +1,11 @@
-"""Read-only HI V2 regression and fresh-capture validation; no production verdict."""
+"""Read-only active HI regression and fresh-capture validation; no production verdict."""
 import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
 import time
 
-from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
+from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD, HI_SPEC
 from .neural_dataset import scan
 from .neural_evaluation import evaluate, latency_stats, summarize
 
@@ -13,11 +13,11 @@ OUTPUT_CLASSES = (*CLASSES, "INCERTO", "ERRO")
 
 
 def training_index(report):
-    if (report.get("schema") != "odin-hi-expert-v2"
+    if (report.get("schema") != HI_SPEC.report_schema
             or tuple(report.get("classes", ())) != CLASSES
             or report.get("display_threshold") != DISPLAY_THRESHOLD
             or report.get("evaluation") != "training_resubstitution"):
-        raise ValueError("Relatório de treinamento incompatível com HI V2.")
+        raise ValueError("Relatório de treinamento incompatível com o contrato HI.")
     index = {}
     for row in report.get("images", []):
         digest, label = row["pixel_sha256"], row["expected"]
@@ -56,8 +56,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=Path("dataset"))
     parser.add_argument("--fresh", type=Path)
-    parser.add_argument("--model", type=Path, default=Path("reports/hi_v2/hi_expert.pt"))
-    parser.add_argument("--training-report", type=Path, default=Path("reports/hi_v2/report.json"))
+    parser.add_argument("--model", type=Path, default=Path(HI_SPEC.output_dir) / HI_SPEC.model_filename)
+    parser.add_argument("--training-report", type=Path, default=Path(HI_SPEC.output_dir) / "report.json")
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
     try:

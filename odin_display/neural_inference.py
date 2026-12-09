@@ -9,13 +9,15 @@ from PyQt6.QtGui import QImage
 
 from .neural_contract import HI_SPEC, BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC, DISPLAY_THRESHOLD
 
+from .expert_registry import SPECS, MODEL_NAMES
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HI_MODEL = ROOT / HI_SPEC.output_dir / HI_SPEC.model_filename
 DEFAULT_BT_MODEL = ROOT / BT_SPEC.output_dir / BT_SPEC.model_filename
 DEFAULT_USB_MODEL = ROOT / USB_SPEC.output_dir / USB_SPEC.model_filename
 DEFAULT_FM_MODEL = ROOT / FM_SPEC.output_dir / FM_SPEC.model_filename
 DEFAULT_AUX_MODEL = ROOT / AUX_SPEC.output_dir / AUX_SPEC.model_filename
-MODEL_LABELS = {HI_SPEC: "HI V2", BT_SPEC: "BT V1", USB_SPEC: "USB V2", FM_SPEC: "FM V1", AUX_SPEC: "AUX V1"}
+MODEL_LABELS = {spec: MODEL_NAMES[check] for check, spec in SPECS.items()}
 
 
 def value_plane(image):

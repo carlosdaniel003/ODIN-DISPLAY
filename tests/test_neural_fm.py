@@ -41,7 +41,7 @@ class FMTests(unittest.TestCase):
             self.assertEqual(label_for("01_OK_FM", spec=spec),1)
             self.assertNotEqual(spec.architecture, FM_SPEC.architecture)
             self.assertNotEqual(spec.output_dir, FM_SPEC.output_dir)
-        self.assertEqual(FM_SPEC.output_dir,"reports/fm_v1")
+        self.assertEqual(FM_SPEC.output_dir,"reports/fm_v2")
         self.assertEqual(FM_SPEC.model_filename,"fm_expert.pt")
         self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM","AUX"))
 
@@ -112,9 +112,9 @@ class FMTests(unittest.TestCase):
     def test_active_fm_path_and_label(self):
         from odin_display.expert_registry import MODEL_NAMES
         from odin_display.neural_inference import DEFAULT_FM_MODEL, ExpertPredictor
-        self.assertEqual(MODEL_NAMES["FM"],"FM V1")
+        self.assertEqual(MODEL_NAMES["FM"],"FM V2")
         self.assertEqual(DEFAULT_FM_MODEL,Path(__file__).resolve().parents[1]/
-                         "reports"/"fm_v1"/"fm_expert.pt")
+                         "reports"/"fm_v2"/"fm_expert.pt")
         with patch.object(ExpertPredictor,"__init__",return_value=None) as init:
             ExpertRegistry().load("FM")
             init.assert_called_once_with(DEFAULT_FM_MODEL,spec=FM_SPEC)
@@ -142,5 +142,5 @@ class FMTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             other(path)
                 else:
-                    with self.assertRaisesRegex(ValueError,"FM V1"):
+                    with self.assertRaisesRegex(ValueError,"FM V2"):
                         FmPredictor(path)

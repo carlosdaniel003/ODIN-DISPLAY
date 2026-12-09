@@ -470,7 +470,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("AUX ausente",self.panel.result.text())
-        self.assertIn("AUX V1",self.panel.model_status.text())
+        self.assertIn("AUX V2",self.panel.model_status.text())
         self.assertEqual(fm.predict.call_count,6)
 
     def test_missing_fm_blocks_without_fallback(self):
@@ -486,7 +486,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB"))
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("FM ausente",self.panel.result.text())
-        self.assertIn("FM V1",self.panel.model_status.text())
+        self.assertIn("FM V2",self.panel.model_status.text())
         self.assertEqual(usb.predict.call_count,3)
 
     def test_missing_usb_blocks_without_fallback(self):
@@ -501,7 +501,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("USB ausente",self.panel.result.text())
-        self.assertIn("USB V2",self.panel.model_status.text())
+        self.assertIn("USB V3",self.panel.model_status.text())
         self.assertEqual(self.predictor.predict.call_count,3)
         self.assertEqual(bt.predict.call_count,4)
 

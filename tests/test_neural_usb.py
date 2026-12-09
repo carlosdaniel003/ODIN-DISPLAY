@@ -130,18 +130,18 @@ class USBTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             other(path)
                 else:
-                    with self.assertRaisesRegex(ValueError,"USB V2"):
+                    with self.assertRaisesRegex(ValueError,"USB V3"):
                         UsbPredictor(path)
 
-    def test_active_usb_v2_path_and_label(self):
+    def test_active_usb_v3_path_and_label(self):
         from odin_display.expert_registry import MODEL_NAMES
         from odin_display.neural_inference import DEFAULT_USB_MODEL, ExpertPredictor, UsbPredictor
-        self.assertEqual(USB_SPEC.output_dir,"reports/usb_v2")
+        self.assertEqual(USB_SPEC.output_dir,"reports/usb_v3")
         self.assertEqual(USB_SPEC.architecture,"UsbExpertV1")
         self.assertEqual(USB_SPEC.report_schema,"odin-usb-expert-v1")
-        self.assertEqual(MODEL_NAMES["USB"],"USB V2")
+        self.assertEqual(MODEL_NAMES["USB"],"USB V3")
         self.assertEqual(DEFAULT_USB_MODEL,Path(__file__).resolve().parents[1]/
-                         "reports"/"usb_v2"/"usb_expert.pt")
+                         "reports"/"usb_v3"/"usb_expert.pt")
         with patch.object(ExpertPredictor,"__init__",return_value=None) as init:
             ExpertRegistry().load("USB")
             init.assert_called_once_with(DEFAULT_USB_MODEL,spec=USB_SPEC)

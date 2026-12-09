@@ -3,7 +3,9 @@ from types import MappingProxyType
 from .neural_contract import HI_SPEC, BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC
 
 SPECS = MappingProxyType({"HI": HI_SPEC, "BT": BT_SPEC, "USB": USB_SPEC, "FM": FM_SPEC, "AUX": AUX_SPEC})
-MODEL_NAMES = MappingProxyType({"HI": "HI V2", "BT": "BT V1", "USB": "USB V2", "FM": "FM V1", "AUX": "AUX V1"})
+# The active weight directory is the single source of the displayed version.
+MODEL_NAMES = MappingProxyType({check: spec.output_dir.rsplit("/", 1)[-1].upper().replace("_", " ")
+                                for check, spec in SPECS.items()})
 
 
 class ExpertRegistry:

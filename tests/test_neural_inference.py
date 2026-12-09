@@ -69,5 +69,5 @@ class NeuralInferenceTests(unittest.TestCase):
             path=Path(d)/"v1.pt"
             torch.save({"architecture":"HiExpertV1","classes":("HI","OUTRO_OK","DEFEITO"),
                         "experimental_only":True},path)
-            with self.assertRaisesRegex(ValueError,"HI V2"):
+            with self.assertRaisesRegex(ValueError,"HI V3"):
                 HiPredictor(path)

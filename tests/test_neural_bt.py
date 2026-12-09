@@ -123,11 +123,11 @@ class BTTests(unittest.TestCase):
             image.fill(QColor(0,0,0))
             predictor=BtPredictor(path)
             self.assertEqual(len(predictor.predict(image).scores),4)
-            with self.assertRaisesRegex(ValueError,"HI V2"):
+            with self.assertRaisesRegex(ValueError,"HI V3"):
                 HiPredictor(path)
             path2=Path(d)/"hi.pt"
             torch.save({"architecture":HI_SPEC.architecture,"classes":HI_SPEC.classes,
                         "state_dict":model.state_dict(),"input_size":[24,80],
                         "experimental_only":True},path2)
-            with self.assertRaisesRegex(ValueError,"BT V1"):
+            with self.assertRaisesRegex(ValueError,"BT V2"):
                 BtPredictor(path2)

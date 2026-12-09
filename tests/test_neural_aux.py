@@ -42,7 +42,7 @@ class AUXTests(unittest.TestCase):
             self.assertEqual(label_for("01_OK_AUX", spec=spec),1)
             self.assertNotEqual(spec.architecture,AUX_SPEC.architecture)
             self.assertNotEqual(spec.output_dir,AUX_SPEC.output_dir)
-        self.assertEqual(AUX_SPEC.output_dir,"reports/aux_v1")
+        self.assertEqual(AUX_SPEC.output_dir,"reports/aux_v2")
         self.assertEqual(AUX_SPEC.model_filename,"aux_expert.pt")
         self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM","AUX"))
 
@@ -113,9 +113,9 @@ class AUXTests(unittest.TestCase):
     def test_active_aux_path_and_label(self):
         from odin_display.expert_registry import MODEL_NAMES
         from odin_display.neural_inference import DEFAULT_AUX_MODEL, ExpertPredictor
-        self.assertEqual(MODEL_NAMES["AUX"],"AUX V1")
+        self.assertEqual(MODEL_NAMES["AUX"],"AUX V2")
         self.assertEqual(DEFAULT_AUX_MODEL,Path(__file__).resolve().parents[1]/
-                         "reports"/"aux_v1"/"aux_expert.pt")
+                         "reports"/"aux_v2"/"aux_expert.pt")
         with patch.object(ExpertPredictor,"__init__",return_value=None) as init:
             ExpertRegistry().load("AUX")
             init.assert_called_once_with(DEFAULT_AUX_MODEL,spec=AUX_SPEC)
@@ -143,5 +143,5 @@ class AUXTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             other(path)
                 else:
-                    with self.assertRaisesRegex(ValueError,"AUX V1"):
+                    with self.assertRaisesRegex(ValueError,"AUX V2"):
                         AuxPredictor(path)
