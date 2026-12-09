@@ -1,82 +1,78 @@
-"""Diagnostic-only differences and refusal of ambiguous references."""
+"""Diagnostic-only segment-state regression tests on synthetic native crops."""
 import unittest
 
 import numpy as np
 
 from odin_display.defect_detail import compare
+from odin_display.segment_geometry import SEGMENTS, SIZE, bounds
+
+BT = ('CDEFG','DEF','BCDEF','ADEFG')
+FM = ('','ABC','ACDEFG','ABCDEF')
 
 
-def pattern():
-    values = np.full((200,660),12,np.uint8)
-    for x in (40,110,180,250,320,390):
-        values[60:72,x:x+45] = 220
+def pattern(glyphs=BT, *, fm=False, overrides=None, dx=0, dy=0):
+    values=np.full(SIZE,12,np.uint8)
+    overrides=overrides or {}
+    for seg in SEGMENTS:
+        if seg.name=='FM' or seg.name=='PONTO':
+            on=fm
+        else:
+            on=seg.name[1] in glyphs[int(seg.name[0])-1]
+        state=overrides.get(seg.name,on)
+        x,y,w,h=bounds(seg,dx,dy)
+        values[y:y+h,x:x+w]=220 if state else 12
     return values
 
 
 class DefectDetailTests(unittest.TestCase):
-    def test_missing_segment(self):
-        reference = pattern()
-        actual = reference.copy()
-        actual[60:72,110:155] = 12
-        result = compare(actual,[("OK.png",reference)])
-        self.assertEqual(len(result.regions),1)
-        region = result.regions[0]
-        self.assertEqual((region.kind,region.x,region.y),("missing",110,60))
-        self.assertEqual(result.reference,"OK.png")
+    def test_each_physical_segment_missing_or_extra(self):
+        ref=pattern()
+        for seg in SEGMENTS[:28]:
+            on=seg.name[1] in BT[int(seg.name[0])-1]
+            with self.subTest(segment=seg.name):
+                actual=pattern(overrides={seg.name:not on})
+                r=compare(actual,[('01_OK_BT/ok.png',ref)])
+                self.assertEqual([(v.segment,v.kind) for v in r.regions],
+                                 [(seg.name,'missing' if on else 'extra')])
 
-    def test_extra_segment(self):
-        reference = pattern()
-        actual = reference.copy()
-        actual[100:112,250:295] = 220
-        result = compare(actual,[("OK.png",reference)])
-        self.assertEqual(len(result.regions),1)
-        self.assertEqual(result.regions[0].kind,"extra")
+    def test_translation_and_brightness(self):
+        ref=pattern()
+        for dx,dy in ((-9,-12),(12,9),(0,0)):
+            with self.subTest(dx=dx,dy=dy):
+                actual=pattern(overrides={'4D':False},dx=dx,dy=dy)
+                actual[actual==220]=200
+                r=compare(actual,[('01_OK_BT/ok.png',ref)])
+                self.assertEqual([(v.segment,v.kind) for v in r.regions],[('4D','missing')])
+                self.assertEqual((r.regions[0].x,r.regions[0].y),(474+dx,159+dy))
 
-    def test_ambiguous_expected_pattern(self):
-        actual = pattern()
-        a,b = actual.copy(),actual.copy()
-        a[100:112,110:155] = 220
-        b[100:112,250:295] = 220
-        result = compare(actual,[("A.png",a),("B.png",b)])
-        self.assertFalse(result.regions)
-        self.assertIn("ambíguos",result.message)
+    def test_fm_frequency_change_is_not_segment_fault(self):
+        ref=pattern(FM,fm=True)
+        actual=pattern(('', 'ABC','ACDEFG','ABCDEFG'),fm=True)
+        self.assertFalse(compare(actual,[('01_OK_FM/ok.png',ref)]).regions)
 
-    def test_identical_and_small_shift_not_reported_as_segment(self):
-        ref = pattern()
-        for actual in (ref.copy(), np.roll(ref,2,axis=1)):
-            self.assertFalse(compare(actual,[("OK.png",ref)]).regions)
+    def test_fm_invalid_digit_and_indicator(self):
+        ref=pattern(FM,fm=True)
+        actual=pattern(FM,fm=True,overrides={'4D':False,'FM':False})
+        r=compare(actual,[('01_OK_FM/ok.png',ref)])
+        self.assertEqual([(v.segment,v.kind) for v in r.regions], [('4D','missing'),('FM','missing')])
 
-    def test_no_reference_or_insufficient_contrast(self):
-        self.assertFalse(compare(pattern(),[]).regions)
-        self.assertFalse(compare(np.zeros((200,660),np.uint8),[("OK.png",pattern())]).regions)
-        self.assertFalse(compare(pattern(),[("wrong.png",np.zeros((80,80),np.uint8))]).regions)
+    def test_mode_ambiguity_abstains(self):
+        ref=pattern()
+        actual=pattern(overrides={'4D':False})
+        r=compare(actual,[('01_OK_BT/a.png',ref),('01_OK_USB/b.png',ref)])
+        self.assertFalse(r.regions)
+        self.assertIn('ambíguo',r.message)
 
-    def test_missing_segment_after_small_translation(self):
-        reference = pattern()
-        actual = reference.copy()
-        actual[60:72,110:155] = 12
-        actual = np.roll(actual,6,axis=1)
-        result = compare(actual,[("OK.png",reference)])
-        self.assertEqual(len(result.regions),1)
-        region = result.regions[0]
-        self.assertEqual((region.kind,region.x,region.y),("missing",116,60))
+    def test_identical_and_shift(self):
+        ref=pattern()
+        for dx,dy in ((0,0),(8,10)):
+            self.assertFalse(compare(pattern(dx=dx,dy=dy),[('01_OK_BT/ok.png',ref)]).regions)
 
-    def test_common_defect_survives_reference_variations(self):
-        reference = pattern()
-        actual = reference.copy()
-        actual[60:72,110:155] = 12
-        a,b = reference.copy(),reference.copy()
-        a[100:104,110:120] = 220
-        b[100:104,250:260] = 220
-        result = compare(actual,[("A.png",a),("B.png",b)])
-        self.assertEqual(len(result.regions),1)
-        region = result.regions[0]
-        self.assertEqual((region.kind,region.x,region.y),("missing",110,60))
-        self.assertEqual(result.reference_count,2)
-        self.assertIsNotNone(result.distance)
-
-    def test_report_explains_incompatible_references(self):
-        result = compare(pattern(),[("wrong.png",np.zeros((80,80),np.uint8))])
-        self.assertEqual(result.reference_count,0)
-        self.assertIsNone(result.distance)
-        self.assertIn("utilizável",result.message)
+    def test_no_reference_or_incompatible_geometry(self):
+        ref=pattern()
+        self.assertFalse(compare(ref,[]).regions)
+        self.assertFalse(compare(np.zeros(SIZE,np.uint8),[('01_OK_BT/ok.png',ref)]).regions)
+        self.assertFalse(compare(np.zeros((80,80),np.uint8),[('01_OK_BT/ok.png',ref)]).regions)
+        r=compare(ref,[('01_OK_BT/wrong.png',np.zeros((80,80),np.uint8))])
+        self.assertEqual(r.reference_count,0)
+        self.assertIn('utilizável',r.message)

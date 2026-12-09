@@ -19,7 +19,7 @@ def audit(dataset):
         except (OSError,ValueError,RuntimeError) as exc:
             detail = {"message":str(exc),"regions":[],"reference":"","reference_count":0,"distance":None}
         rows.append({"file":sample.path,**detail})
-    return {"schema":"odin-defect-detail-audit-v1","diagnostic_only":True,
+    return {"schema":"odin-defect-detail-audit-v2","diagnostic_only":True,
             "total":len(rows),"localized":sum(bool(r["regions"]) for r in rows),"images":rows}
 
 
@@ -37,7 +37,8 @@ def main(argv=None):
         with args.report.open("x",encoding="utf-8") as handle:
             json.dump(report,handle,indent=2,ensure_ascii=False,allow_nan=False)
         for row in report["images"]:
-            print(f'{row["file"]}: {len(row["regions"])} regiões — {row["message"]}')
+            segments = ", ".join(f'{r["segment"]} {r["kind"]}' for r in row["regions"])
+            print(f'{row["file"]}: {len(row["regions"])} regiões — {segments or row["message"]}')
         print(f'Localização: {report["localized"]}/{report["total"]} | {args.report}')
         return 0
     except (OSError,ValueError,RuntimeError) as exc:

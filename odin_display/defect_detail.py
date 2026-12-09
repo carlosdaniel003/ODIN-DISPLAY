@@ -1,19 +1,18 @@
-"""Optional optical explanation of an already rejected crop, not a judge."""
+"""Physical-segment explanation after NG; independent of the neural judge."""
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .expert_registry import SPECS
+from .segment_geometry import SEGMENTS, SIZE, read_segments
 
 MAX_REFERENCES = 128
 MAX_FILE_BYTES = 8 * 1024 * 1024
-MAX_PIXELS = 1_000_000
-MAX_DISTANCE = .25
-AMBIGUITY_MARGIN = .06
-MAX_SHIFT = 8
-
+MODES = ('HI','BT','USB','FM','AUX')
+DIGITS = tuple(tuple(int(letter in lit) for letter in 'ABCDEFG')
+               for lit in ('ABCDEF','BC','ABDEG','ABCDG','BCFG',
+                           'ACDFG','ACDEFG','ABC','ABCDEFG','ABCDFG'))
 
 @dataclass(frozen=True)
 class Region:
@@ -22,148 +21,106 @@ class Region:
     y: int
     width: int
     height: int
-
+    segment: str = ''
 
 @dataclass(frozen=True)
 class Detail:
     message: str
     regions: tuple[Region, ...] = ()
-    reference: str = ""
+    reference: str = ''
     reference_count: int = 0
     distance: float | None = None
 
 
-def lit_pixels(values):
-    """Estimate bright segments; refuse flat or globally bright images."""
-    if (values.ndim != 2 or values.dtype != np.uint8
-            or values.size > MAX_PIXELS or min(values.shape) < 16):
-        return None
-    threshold, _ = cv2.threshold(values, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-    mask = values > threshold
-    count = int(mask.sum())
-    if count < 24 or count > values.size * .45:
-        return None
-    if float(np.median(values[mask])) - float(np.median(values[~mask])) < 25:
-        return None
-    return mask.astype(np.uint8)
+def mismatch(observed, expected):
+    return sum(a is not None and b is not None and a != b for a,b in zip(observed,expected))
 
 
-def align_reference(actual, reference):
-    """Correct small translations using shared lit pixels, without resizing."""
-    pad = MAX_SHIFT
-    padded = cv2.copyMakeBorder(actual, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
-    scores = cv2.matchTemplate(padded.astype(np.float32), reference.astype(np.float32),
-                               cv2.TM_CCORR)
-    _, peak, _, (x,y) = cv2.minMaxLoc(scores)
-    dx, dy = x-pad, y-pad
-    # Avoid moving a reference based on weak or tied evidence.
-    baseline = float(scores[pad,pad])
-    if (max(abs(dx),abs(dy)) <= 2
-            or peak-baseline < max(12., float(reference.sum())*.10)):
-        return reference
-    # If substantially different shifts are equally plausible, do not align.
-    nearby = scores.copy()
-    nearby[max(0,y-2):y+3,max(0,x-2):x+3] = -1
-    if float(nearby.max()) >= peak*.98:
-        return reference
-    matrix = np.float32([[1,0,dx],[0,1,dy]])
-    return cv2.warpAffine(reference,matrix,(reference.shape[1],reference.shape[0]),
-                          flags=cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT)
+def consensus(patterns):
+    return tuple(col[0] if all(v==col[0] for v in col) else None for col in zip(*patterns))
 
 
-def differences(actual, reference):
-    reference = align_reference(actual, reference)
-    kernel = np.ones((5,5), np.uint8)
-    missing = reference & (1-cv2.dilate(actual,kernel))
-    extra = actual & (1-cv2.dilate(reference,kernel))
-    denominator = int((actual | reference).sum())
-    distance = float(missing.sum()+extra.sum()) / max(1,denominator)
-    return distance, missing, extra
+def numeric_expected(observed, fallback):
+    # A valid numeral (even a different frequency) is not a segment defect.
+    # For an invalid numeral, mark only states shared by all nearest numerals.
+    if not any(v==1 for v in observed):
+        return fallback  # blank position: keep observed reference expectation
+    distances=[mismatch(observed,digit) for digit in DIGITS]
+    best=min(distances)
+    return consensus([d for d,n in zip(DIGITS,distances) if n==best])
 
 
-def regions_of(mask, kind):
-    n, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    minimum = max(12, round(mask.size * .0001))
-    return tuple(Region(kind,int(x),int(y),int(w),int(h))
-                 for x,y,w,h,area in stats[1:n]
-                 if area >= minimum and w >= 2 and h >= 2)
+def region_for(segment, dx, dy, kind):
+    if segment.name=='FM': w,h=52,36
+    elif segment.name=='PONTO': w,h=16,16
+    elif segment.name[-1] in 'ADG': w,h=42,15
+    else: w,h=15,34
+    x=max(0,segment.x+dx-w//2); y=max(0,segment.y+dy-h//2)
+    return Region(kind,x,y,min(w,SIZE[1]-x),min(h,SIZE[0]-y),segment.name)
 
 
 def compare(values, references):
-    """Select nearby patterns and keep only differences shared by plausible OKs."""
-    actual = lit_pixels(values)
+    """References are (relative PNG path, native V plane); never use CHECK as mode."""
+    actual=read_segments(values)
     if actual is None:
-        return Detail("Localização indisponível: contraste insuficiente.")
-    candidates = []
-    count = 0
-    closest = None
-    for name, pixels in references:
-        if pixels.shape != values.shape:
+        return Detail('Localização indisponível: geometria ou iluminação incompatível.')
+    dx,dy,observed=actual
+    candidates=[]
+    for name,pixels in references:
+        mode=Path(name).parts[0].removeprefix('01_OK_')
+        if mode not in MODES:
             continue
-        reference = lit_pixels(pixels)
-        if reference is None:
+        reading=read_segments(pixels)
+        if reading is None or any(v is None for v in reading[2]):
             continue
-        count += 1
-        distance, missing, extra = differences(actual,reference)
-        closest = distance if closest is None else min(closest,distance)
-        if distance <= MAX_DISTANCE:
-            candidates.append((distance,name,missing,extra))
-    if not candidates:
-        message = ("Localização indisponível: nenhuma referência OK utilizável."
-                   if not count else "Localização indisponível: sem referência OK semelhante.")
-        return Detail(message,reference_count=count,distance=closest)
-    candidates.sort(key=lambda x:(x[0],x[1]))
-    best, name, missing, extra = candidates[0]
-    common_missing, common_extra = missing.copy(), extra.copy()
-    plausible = 1
-    for distance, _, other_missing, other_extra in candidates[1:]:
-        if distance > best + AMBIGUITY_MARGIN:
-            break
-        plausible += 1
-        # Keep only the directional pixels on which all plausible references
-        # agree. No speculative marker in areas where the expected pattern varies.
-        common_missing &= other_missing
-        common_extra &= other_extra
-    regions = regions_of(common_missing,"missing") + regions_of(common_extra,"extra")
+        expected=reading[2]
+        candidates.append((mismatch(observed,expected),mode,name,expected))
+    count=len(candidates)
+    if not count:
+        return Detail('Localização indisponível: nenhuma referência OK utilizável.')
+    candidates.sort(key=lambda c:(c[0],c[1],c[2]))
+    best,mode,name,_=candidates[0]
+    distance=best/len(SEGMENTS)
+    plausible=[c for c in candidates if c[0]<=best+1]
+    if best>4 or sum(v is None for v in observed)>5 or any(c[1]!=mode for c in plausible):
+        return Detail('Localização indisponível: padrão físico ambíguo.',reference=name,
+                      reference_count=count,distance=distance)
+    expected=list(consensus([c[3] for c in plausible]))
+    if mode=='FM':
+        for start in range(0,28,7):
+            expected[start:start+7]=numeric_expected(observed[start:start+7],expected[start:start+7])
+    regions=tuple(region_for(seg,dx,dy,'missing' if exp else 'extra')
+                  for seg,obs,exp in zip(SEGMENTS,observed,expected)
+                  if obs is not None and exp is not None and obs!=exp)
     if not regions:
-        message = ("Localização indisponível: padrões OK ambíguos."
-                   if plausible > 1 and (regions_of(missing,"missing") or regions_of(extra,"extra"))
-                   else "NG mantido: nenhuma diferença localizada com segurança.")
-        return Detail(message,reference=name,reference_count=count,distance=best)
-    if len(regions) > 12:
-        return Detail("Localização indisponível: diferenças dispersas.",
-                      reference=name,reference_count=count,distance=best)
-    return Detail("Possíveis segmentos divergentes em relação às referências OK.",
-                  regions,name,count,best)
+        return Detail('NG mantido: nenhum segmento físico localizado com segurança.',
+                      reference=name,reference_count=count,distance=distance)
+    return Detail('Possíveis segmentos físicos divergentes da referência OK.',regions,name,count,distance)
 
 
 def inspect_values(values, dataset):
-    """Shared comparison for a frozen NG and the offline diagnostic audit."""
-    if values.size > MAX_PIXELS:
-        return Detail("Localização indisponível: recorte muito grande.")
-    dataset = Path(dataset)
-    paths = []
-    for spec in SPECS.values():
-        folder = dataset / spec.target_folder
-        for path in folder.rglob("*"):
-            if (path.is_file() and path.suffix.lower()==".png"
-                    and not path.stem.upper().endswith("_ORIGINAL")):
+    if values.shape != SIZE:
+        return Detail('Localização indisponível: exige recorte nativo de 660 × 200.')
+    dataset=Path(dataset)
+    paths=[]
+    for mode in MODES:
+        for path in (dataset/f'01_OK_{mode}').rglob('*'):
+            if path.is_file() and path.suffix.lower()=='.png' and not path.stem.upper().endswith('_ORIGINAL'):
                 paths.append(path)
                 if len(paths)>MAX_REFERENCES:
-                    return Detail("Localização indisponível: limite de referências excedido.")
-    references = []
+                    return Detail('Localização indisponível: limite de referências excedido.')
+    references=[]
     for path in sorted(paths):
-        if path.stat().st_size > MAX_FILE_BYTES:
+        if path.stat().st_size>MAX_FILE_BYTES:
             continue
-        raw = path.read_bytes()
-        pixels = cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
-        if pixels is not None and pixels.shape[:2] == values.shape:
+        pixels=cv2.imdecode(np.frombuffer(path.read_bytes(),np.uint8),cv2.IMREAD_COLOR)
+        if pixels is not None and pixels.shape[:2]==SIZE:
             references.append((path.relative_to(dataset).as_posix(),pixels.max(axis=2)))
     return compare(values,references)
 
-def inspect_crop(image, dataset):
-    """Called once per frozen NG in an isolated, bounded diagnostic worker."""
+
+def inspect_crop(image,dataset):
     from .neural_inference import value_plane
-    if image.width()*image.height() > MAX_PIXELS:
-        return Detail("Localização indisponível: recorte muito grande.")
+    if (image.height(),image.width())!=SIZE:
+        return Detail('Localização indisponível: exige recorte nativo de 660 × 200.')
     return inspect_values(value_plane(image),dataset)

@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from odin_display.audit_defect_detail import main
+from odin_display.segment_geometry import SEGMENTS, SIZE, bounds
 
 
 class DefectAuditTests(unittest.TestCase):
@@ -15,11 +16,15 @@ class DefectAuditTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             root=Path(d)
             dataset=root/"dataset"
-            reference=np.full((200,660),12,np.uint8)
-            for x in (40,110,180,250,320,390):
-                reference[60:72,x:x+45]=220
+            reference=np.full(SIZE,12,np.uint8)
+            glyphs=('CDEFG','DEF','BCDEF','ADEFG')
+            for seg in SEGMENTS[:28]:
+                if seg.name[1] in glyphs[int(seg.name[0])-1]:
+                    x,y,w,h=bounds(seg)
+                    reference[y:y+h,x:x+w]=220
             actual=reference.copy()
-            actual[60:72,110:155]=12
+            x,y,w,h=bounds(next(s for s in SEGMENTS if s.name=='4D'))
+            actual[y:y+h,x:x+w]=12
             for folder,values in (("01_OK_BT",reference),("02_NG_BT",actual)):
                 path=dataset/folder/"crop.png"
                 path.parent.mkdir(parents=True)
@@ -31,7 +36,9 @@ class DefectAuditTests(unittest.TestCase):
             report=json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual((report["localized"],report["total"]),(1,1))
             self.assertEqual(report["images"][0]["regions"][0]["kind"],"missing")
-            self.assertEqual(report["images"][0]["regions"][0]["x"],110)
+            self.assertEqual(report["images"][0]["regions"][0]["segment"],"4D")
+            self.assertEqual(report["images"][0]["regions"][0]["x"],474)
+            self.assertEqual(report["schema"],"odin-defect-detail-audit-v2")
             self.assertTrue(report["diagnostic_only"])
             self.assertEqual(main(argv),2)
             self.assertEqual(before,{p:p.read_bytes() for p in dataset.rglob("*.png")})

@@ -84,7 +84,7 @@ class LivePreview(QWidget):
                     painter.setBrush(fill)
                     painter.drawRect(marked)
                     painter.setPen(QPen(color))
-                    label = f"{index} {'FALTA' if region.kind == 'missing' else 'EXTRA'}"
+                    label = f"{region.segment or index} {'FALTA' if region.kind == 'missing' else 'EXTRA'}"
                     font = painter.font()
                     font.setBold(True)
                     font.setPixelSize(14)
