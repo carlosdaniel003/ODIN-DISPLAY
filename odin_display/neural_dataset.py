@@ -7,13 +7,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-CLASSES = ("HI", "OUTRO_OK", "DEFEITO")
+CLASSES = ("HI", "OUTRO_OK", "DEFEITO", "OFF")
+ARCHITECTURE = "HiExpertV2"
+DISPLAY_THRESHOLD = .90
 
 
 def label_for(folder):
     name = folder.upper()
     if name == "01_OK_HI":
         return 0
+    if name == "01_OK_OFF":
+        return CLASSES.index("OFF")
     if name.startswith("01_OK_"):
         return 1
     if name.startswith("02_NG_"):
@@ -72,7 +76,8 @@ def scan(root):
 def validate_training(audit):
     if len(audit["sizes"]) != 1:
         raise ValueError("Use exclusivamente RECORTES de uma dimensão/orientação. Confira sizes no audit.")
-    if any(n == 0 for n in audit["unique_by_class"].values()):
-        raise ValueError("As três classes precisam de ao menos uma imagem única.")
+    missing = [name for name in CLASSES if audit["unique_by_class"].get(name, 0) == 0]
+    if missing:
+        raise ValueError("Classes sem imagens únicas: " + ", ".join(missing) + ". Adicione PNGs rotulados (OFF em 01_OK_OFF).")
     if audit["empty_folders"]:
         raise ValueError("Pastas rotuladas vazias: "+", ".join(audit["empty_folders"]))

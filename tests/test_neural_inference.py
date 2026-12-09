@@ -28,13 +28,14 @@ class NeuralInferenceTests(unittest.TestCase):
         np.testing.assert_array_equal(value_plane(image),expected)
 
     def test_display_threshold(self):
-        self.assertEqual(experimental_prediction((.95,.03,.02),1).label,"HI")
-        self.assertEqual(experimental_prediction((.60,.30,.10),1).label,"INCERTO")
-        self.assertEqual(experimental_prediction((.01,.02,.97),1).label,"DEFEITO")
+        self.assertEqual(experimental_prediction((.95,.02,.02,.01),1).label,"HI")
+        self.assertEqual(experimental_prediction((.60,.20,.10,.10),1).label,"INCERTO")
+        self.assertEqual(experimental_prediction((.01,.01,.97,.01),1).label,"DEFEITO")
+        self.assertEqual(experimental_prediction((.01,.01,.01,.97),1).label,"OFF")
 
     def test_nonfinite_rejected(self):
         with self.assertRaises(ValueError):
-            experimental_prediction((float("nan"),0,1),1)
+            experimental_prediction((float("nan"),0,0,1),1)
 
     def test_missing_model(self):
         with tempfile.TemporaryDirectory() as d:
@@ -47,13 +48,15 @@ class NeuralInferenceTests(unittest.TestCase):
         from odin_display.neural_model import HiExpert
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"hi.pt"
-            torch.save({"architecture":"HiExpertV1","state_dict":HiExpert().state_dict(),
-                        "classes":("HI","OUTRO_OK","DEFEITO"),"input_size":[32,80],
+            torch.save({"architecture":"HiExpertV2","state_dict":HiExpert().state_dict(),
+                        "classes":("HI","OUTRO_OK","DEFEITO","OFF"),"input_size":[32,80],
                         "experimental_only":True},path)
             predictor=HiPredictor(path)
             image=QImage(80,32,QImage.Format.Format_RGB888)
             image.fill(QColor(0,0,0))
-            self.assertAlmostEqual(sum(predictor.predict(image).scores),1,places=5)
+            scores=predictor.predict(image).scores
+            self.assertEqual(len(scores),4)
+            self.assertAlmostEqual(sum(scores),1,places=5)
             with self.assertRaises(ValueError):
                 predictor.predict(QImage(81,32,QImage.Format.Format_RGB888))
 
@@ -62,7 +65,7 @@ class NeuralInferenceTests(unittest.TestCase):
         image.fill(QColor(0,0,0))
         snapshot=Mock(return_value=(1,image))
         predictor=Mock()
-        predictor.predict.return_value=experimental_prediction((.98,.01,.01),2)
+        predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),2)
         dialog=NeuralTestDialog(snapshot,predictor)
         try:
             dialog.show()
@@ -82,7 +85,7 @@ class NeuralInferenceTests(unittest.TestCase):
         image=QImage(80,32,QImage.Format.Format_RGB888)
         snapshot=Mock(return_value=(1,image))
         predictor=Mock()
-        predictor.predict.return_value=experimental_prediction((.98,.01,.01),2)
+        predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),2)
         dialog=NeuralTestDialog(snapshot,predictor)
         try:
             dialog.show()
@@ -95,3 +98,34 @@ class NeuralInferenceTests(unittest.TestCase):
             self.assertIn("geometry",dialog.result.text())
         finally:
             dialog.reject()
+
+    def test_old_three_scores_rejected(self):
+        with self.assertRaises(ValueError):
+            experimental_prediction((.95,.03,.02),1)
+
+    def test_off_label_in_dialog(self):
+        image=QImage(80,32,QImage.Format.Format_RGB888)
+        image.fill(QColor(0,0,0))
+        snapshot=Mock(return_value=(1,image))
+        predictor=Mock()
+        predictor.predict.return_value=experimental_prediction((.01,.01,.01,.97),2)
+        dialog=NeuralTestDialog(snapshot,predictor)
+        try:
+            dialog.show()
+            dialog.timer.stop()
+            dialog.sample()
+            self.assertEqual(dialog.result.text(),"PLACA DESLIGADA")
+            self.assertEqual(dialog.bars["OFF"].format(),"97.00%")
+            self.assertEqual(dialog._history[-1]["label"],"OFF")
+        finally:
+            dialog.reject()
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"),"optional PyTorch")
+    def test_v1_checkpoint_rejected(self):
+        import torch
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"v1.pt"
+            torch.save({"architecture":"HiExpertV1","classes":("HI","OUTRO_OK","DEFEITO"),
+                        "experimental_only":True},path)
+            with self.assertRaisesRegex(ValueError,"HI V2"):
+                HiPredictor(path)

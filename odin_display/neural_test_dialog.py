@@ -12,18 +12,18 @@ from .neural_dataset import CLASSES
 class NeuralTestDialog(QDialog):
     def __init__(self, snapshot, predictor, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("ODIN DISPLAY | TESTE NEURAL HI V1")
+        self.setWindowTitle("ODIN DISPLAY | TESTE NEURAL HI V2")
         self.resize(800, 560)
         self._snapshot = snapshot
         self._predictor = predictor
         self._last_token = None
         self._history = deque(maxlen=120)
         layout = QVBoxLayout(self)
-        heading = QLabel("HI V1 — TESTE NEURAL AO VIVO")
+        heading = QLabel("HI V2 — TESTE NEURAL AO VIVO")
         heading.setStyleSheet("font-size:21px;font-weight:700;color:#67e8f9")
         layout.addWidget(heading)
         note = QLabel("Experimental • Pontuações não calibradas • Não aprova/reprova placa. "
-                      "OFF e defeitos inéditos não foram validados.")
+                      "OFF é aparência visual, não confirmação elétrica. Defeitos inéditos não foram validados.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.preview = QLabel("Aguardando recorte recente…")
@@ -101,9 +101,9 @@ class NeuralTestDialog(QDialog):
             self.preview.setPixmap(pixmap.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                                  Qt.TransformationMode.SmoothTransformation))
             names = {"HI":"HI IDENTIFICADO","OUTRO_OK":"OUTRO CHECK — OK (hipótese)",
-                     "DEFEITO":"INDÍCIO DE DEFEITO","INCERTO":"CLASSIFICAÇÃO INCERTA"}
+                     "DEFEITO":"INDÍCIO DE DEFEITO","OFF":"PLACA DESLIGADA","INCERTO":"CLASSIFICAÇÃO INCERTA"}
             self.result.setText(names[prediction.label])
-            color = {"HI":"#4ade80","OUTRO_OK":"#94a3b8","DEFEITO":"#f87171","INCERTO":"#fb923c"}[prediction.label]
+            color = {"HI":"#4ade80","OUTRO_OK":"#94a3b8","DEFEITO":"#f87171","OFF":"#67e8f9","INCERTO":"#fb923c"}[prediction.label]
             self.result.setStyleSheet(f"font-size:19px;font-weight:700;color:{color}")
             for name,score in zip(CLASSES,prediction.scores):
                 self.bars[name].setValue(round(score*10000))
@@ -118,6 +118,6 @@ class NeuralTestDialog(QDialog):
             self.timer.stop()
 
     def _copy(self):
-        data = {"schema":"odin-hi-live-v1","experimental_only":True,
+        data = {"schema":"odin-hi-live-v2","experimental_only":True,
                 "readings":list(self._history)}
         QApplication.clipboard().setText(json.dumps(data,ensure_ascii=False,indent=2))

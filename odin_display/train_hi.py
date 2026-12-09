@@ -1,11 +1,10 @@
-"""Train and audit the first HI specialist offline; never a production verdict."""
+"""Train and audit the four-class HI V2 specialist offline; never a production verdict."""
 import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
-import time
 
-from .neural_dataset import CLASSES, scan, validate_training
+from .neural_dataset import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD, scan, validate_training
 
 
 def train(samples, unique, audit, output, epochs, seed, batch_size):
@@ -19,7 +18,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size):
     model = HiExpert()
     optimizer = torch.optim.AdamW(model.parameters(),lr=.002)
     counts = Counter(s.label for s in unique)
-    weights = torch.tensor([len(unique)/(3*counts[i]) for i in range(3)],dtype=torch.float32)
+    weights = torch.tensor([len(unique)/(len(CLASSES)*counts[i]) for i in range(len(CLASSES))],dtype=torch.float32)
     criterion = torch.nn.CrossEntropyLoss(weight=weights)
     # Full unique acervo each epoch. Duplicates are audited but not multiplied.
     inputs = torch.stack([tensor(s.pixels) for s in unique])
@@ -44,14 +43,14 @@ def train(samples, unique, audit, output, epochs, seed, batch_size):
         with torch.inference_mode():
             probs = torch.cat([model(x).softmax(1) for x in inputs.split(batch_size)])
         pred = probs.argmax(1)
-        per_class = [float((pred[labels==i]==i).float().mean()) for i in range(3)]
+        per_class = [float((pred[labels==i]==i).float().mean()) for i in range(len(CLASSES))]
         min_score = float(probs[torch.arange(len(labels)),labels].min())
         key = (min(per_class),sum(per_class),min_score)
         if best_key is None or key>best_key:
             best_key,best_epoch = key,epoch
             best_state = {k:v.detach().clone() for k,v in model.state_dict().items()}
         perfect = all(x==1. for x in per_class)
-        consecutive = consecutive+1 if perfect and min_score>=.90 else 0
+        consecutive = consecutive+1 if perfect and min_score>=DISPLAY_THRESHOLD else 0
         record = {"epoch":epoch,"loss":round(total_loss/len(unique),6),
                   "class_training_accuracy":dict(zip(CLASSES,per_class)),
                   "minimum_true_class_score":round(min_score,6)}
@@ -64,32 +63,36 @@ def train(samples, unique, audit, output, epochs, seed, batch_size):
     with torch.inference_mode():
         probs = torch.cat([model(x).softmax(1) for x in inputs.split(batch_size)])
     by_digest = {s.digest:probs[i].tolist() for i,s in enumerate(unique)}
-    folders = defaultdict(lambda:{"total":0,"correct":0})
-    confusion = [[0]*3 for _ in CLASSES]
+    folders = defaultdict(lambda:{"total":0,"correct":0,"display_correct":0})
+    confusion = [[0]*len(CLASSES) for _ in CLASSES]
     rows = []
     for s in samples:
         scores = by_digest[s.digest]
-        predicted = max(range(3),key=lambda i:scores[i])
+        predicted = max(range(len(CLASSES)),key=lambda i:scores[i])
         correct = predicted==s.label
+        displayed = CLASSES[predicted] if scores[predicted]>=DISPLAY_THRESHOLD else "INCERTO"
         folders[s.folder]["total"]+=1
         folders[s.folder]["correct"]+=int(correct)
+        folders[s.folder]["display_correct"]+=int(displayed==CLASSES[s.label])
         confusion[s.label][predicted]+=1
         rows.append({"file":s.path,"expected":CLASSES[s.label],"predicted":CLASSES[predicted],
-                     "scores":dict(zip(CLASSES,scores)),"correct":correct,"pixel_sha256":s.digest})
+                     "scores":dict(zip(CLASSES,scores)),"displayed":displayed,"correct":correct,"pixel_sha256":s.digest})
     for row in folders.values():
         row["accuracy"]=row["correct"]/row["total"]
-    report = {"schema":"odin-hi-expert-v1","experimental_only":True,"evaluation":"training_resubstitution",
+        row["display_accuracy"]=row["display_correct"]/row["total"]
+    report = {"schema":"odin-hi-expert-v2","experimental_only":True,"evaluation":"training_resubstitution",
               "independent_test":False,"production_approved":False,"seed":seed,
               "best_epoch":best_epoch,"epochs_run":len(history),"audit":audit,
               "classes":list(CLASSES),"folders":dict(folders),"confusion_matrix":confusion,
               "all_folders_100_percent":all(r["accuracy"]==1. for r in folders.values()),
-              "history":history,"images":rows,
+              "all_folders_display_100_percent":all(r["display_accuracy"]==1. for r in folders.values()),
+              "display_threshold":DISPLAY_THRESHOLD,"history":history,"images":rows,
               "limitations":["No independent split: source plates and sessions are not identified.",
                              "Softmax scores are not calibrated confidence.",
                              "Known defect images do not establish unseen defect detection.",
-                             "No electrical phase or physical presence evidence."]}
+                             "OFF is an optical pattern, not proof of electrical power or physical presence."]}
     output.mkdir(parents=True,exist_ok=False)
-    torch.save({"architecture":"HiExpertV1","state_dict":best_state,"classes":CLASSES,
+    torch.save({"architecture":ARCHITECTURE,"state_dict":best_state,"classes":CLASSES,
                 "input_size":list(unique[0].pixels.shape),"experimental_only":True},output/"hi_expert.pt")
     with (output/"report.json").open("x",encoding="utf-8") as handle:
         json.dump(report,handle,indent=2,ensure_ascii=False,allow_nan=False)
@@ -100,7 +103,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset",type=Path,default=Path("dataset"))
-    parser.add_argument("--output",type=Path,default=Path("reports/hi_v1"))
+    parser.add_argument("--output",type=Path,default=Path("reports/hi_v2"))
     parser.add_argument("--audit",action="store_true")
     parser.add_argument("--epochs",type=int,default=100)
     parser.add_argument("--seed",type=int,default=42)

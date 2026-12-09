@@ -106,3 +106,7 @@ neural_dataset.py audita e rotula PNGs nativos; neural_model.py define CNN de tr
 ## Teste neural HI ao vivo
 
 neural_inference.py carrega checkpoint local explicitamente experimental (weights_only, CPU, dimensões e classes verificadas), compartilha HiExpert/tensor com treino, converte QImage RGB888 respeitando padding. neural_test_dialog.py mostra amostra e scores no diálogo modal opt-in; QTimer de 200 ms existe somente para diagnóstico aberto, sem fila ou segunda câmera; snapshot recente reutiliza judgment_image. Janela principal compõe callback sem acesso da rede à Sequence, recusa inspeção ativa e mudança de geometria. Inferência síncrona limitada ao diálogo, pode afetar responsividade se CPU lenta; não executada no paintEvent. Histórico limitado 120, sem gravação automática. Não há julgamento nem alteração de calibração, pesos ou receita. PyTorch continua opcional, carregado apenas ao abrir teste.
+
+## Revisão HI V2 — quatro classes
+
+neural_dataset.py define a ordem HI, OUTRO_OK, DEFEITO, OFF e o identificador HiExpertV2. OFF tem precedência sobre o prefixo 01_OK_. neural_model.py mantém o extrator V1 e dimensiona a saída pela lista de classes. train_hi.py balanceia, avalia e registra as quatro classes e a classificação exibida após o limiar comum de 90%. neural_inference.py aceita somente checkpoint V2 de quatro classes, carregado de reports/hi_v2; V1 permanece local, incompatível com esta saída. neural_test_dialog.py exibe OFF como PLACA DESLIGADA, hipótese exclusivamente visual. Nenhuma alteração na Sequence, presença, captura ou receita.

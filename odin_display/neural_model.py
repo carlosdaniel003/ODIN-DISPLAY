@@ -4,6 +4,8 @@ import numpy as np
 import torch
 from torch import nn
 
+from .neural_dataset import CLASSES
+
 
 class HiExpert(nn.Module):
     def __init__(self):
@@ -14,7 +16,7 @@ class HiExpert(nn.Module):
             nn.Conv2d(16,24,3,stride=2,padding=1),nn.ReLU(),
             nn.Conv2d(24,32,3,padding=1),nn.ReLU(),
             nn.AdaptiveAvgPool2d((5,16)))
-        self.classifier = nn.Sequential(nn.Flatten(),nn.Linear(32*5*16,64),nn.ReLU(),nn.Linear(64,3))
+        self.classifier = nn.Sequential(nn.Flatten(),nn.Linear(32*5*16,64),nn.ReLU(),nn.Linear(64,len(CLASSES)))
 
     def forward(self,x):
         return self.classifier(self.features(x))

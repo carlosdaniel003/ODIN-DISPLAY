@@ -7,9 +7,9 @@ import time
 import numpy as np
 from PyQt6.QtGui import QImage
 
-from .neural_dataset import CLASSES
+from .neural_dataset import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
 
-DEFAULT_HI_MODEL = Path(__file__).resolve().parents[1] / "reports" / "hi_v1" / "hi_expert.pt"
+DEFAULT_HI_MODEL = Path(__file__).resolve().parents[1] / "reports" / "hi_v2" / "hi_expert.pt"
 
 
 def value_plane(image):
@@ -39,7 +39,7 @@ def experimental_prediction(scores, elapsed_ms):
         raise ValueError("Saída neural inválida.")
     index = max(range(len(scores)), key=scores.__getitem__)
     # Display threshold only, not a calibrated confidence or verdict.
-    label = CLASSES[index] if scores[index] >= .90 else "INCERTO"
+    label = CLASSES[index] if scores[index] >= DISPLAY_THRESHOLD else "INCERTO"
     return Prediction(scores, label, float(elapsed_ms))
 
 
@@ -52,10 +52,10 @@ class HiPredictor:
         from .neural_model import HiExpert, tensor
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
         if (not isinstance(checkpoint, dict)
-                or checkpoint.get("architecture") != "HiExpertV1"
+                or checkpoint.get("architecture") != ARCHITECTURE
                 or tuple(checkpoint.get("classes", ())) != CLASSES
                 or checkpoint.get("experimental_only") is not True):
-            raise ValueError("Checkpoint incompatível com HI V1.")
+            raise ValueError("Checkpoint incompatível com HI V2 (quatro classes). Treine a V2 sem substituir os pesos da V1.")
         size = checkpoint.get("input_size")
         if (not isinstance(size, (tuple,list)) or len(size)!=2
                 or any(type(v) is not int or v<16 or v>4096 for v in size)):
