@@ -230,8 +230,24 @@ Botão Treinamento de segmentos abre uma janela independente do ODIN ao vivo. Pr
 .\.venv\Scripts\python.exe -m odin_display.segment_annotation_dialog
 ```
 
-Lista recortes PNG rotulados do dataset real, sem ORIGINAL, em resolução 660×200. Selecione ID e estado e arraste um retângulo na foto; clique numa marca existente para selecionar, use Aplicar estado para manter suas coordenadas. Sugestões do localizador são tracejadas até confirmação. Estados normal aceso, normal apagado, NG faltando, NG extra, observado aceso/apagado sem expectativa conhecida e indeterminado são distintos. Nenhum segmento aceso indica observação sem inferir OFF normal; OFF normal é uma ação explícita separada. Desfazer, navegar, ocultar caixas apagadas e confirmar imagem na sessão. **Protótipo: todas as anotações ficam exclusivamente em memória e serão descartadas ao fechar. Teste a interação; não anote todo o acervo até a etapa de persistência.** Não há treinamento, alterações de dataset, pesos ou julgamento. A próxima etapa exige OK.
+Lista recortes PNG rotulados do dataset real, sem ORIGINAL, em resolução 660×200. Selecione ID e estado e arraste um retângulo na foto; clique numa marca existente para selecionar, use Aplicar estado para manter suas coordenadas. Sugestões do localizador são tracejadas até confirmação. Estados normal aceso, normal apagado, NG faltando, NG extra, observado aceso/apagado sem expectativa conhecida e indeterminado são distintos. Nenhum segmento aceso indica observação sem inferir OFF normal; OFF normal é uma ação explícita separada. Desfazer, navegar, ocultar caixas apagadas e confirmar revisão opcional. A etapa 1 era temporária; a etapa 2 abaixo habilita persistência. Não há treinamento, alterações de dataset, pesos ou julgamento. A próxima etapa exige OK.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_annotation.py" -v
 ```
+
+## Aprendizado por segmentos — etapa 2: geração e armazenamento automático
+
+Abra Treinamento de segmentos e clique **Gerar anotações de todo o dataset**. Nenhuma confirmação individual é necessária. Gera e salva todos os recortes rotulados compatíveis em reports/segment_annotations/annotations.sqlite3, recupera ao reabrir e preserva correções existentes ao repetir a geração. Fotos novas/substituídas recebem identidade própria; fotos originais não são alteradas. Marcações incertas permanecem desconhecidas, e OFF automático só recebe estados apagados se for foto rotulada OFF inteiramente escura (V máximo <=130), sem considerar as posições nominais como registradas. Estado SALVA não equivale a revisão humana; REV é confirmação explícita opcional. Correções e desfazer são gravados como novas revisões, sem apagar histórico. Relatório generation_*.json na mesma pasta informa contagens e erros. Alternativamente, com ODIN fechado:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.segment_annotation_store
+````
+
+Testes:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_annotation*.py" -v
+```
+
+O banco não é versionado. Não há treino ou mudança no julgamento; etiquetas automáticas dependem da geometria e referências atuais, não comprovam correção física. A próxima etapa exige OK.
