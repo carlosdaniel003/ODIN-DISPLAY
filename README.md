@@ -1,6 +1,6 @@
 # ODIN DISPLAY
 
-Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
+Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V1. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
 
 ## Executar no Windows
 
@@ -21,7 +21,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-neural.txt --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Copie o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
+Copie o checkpoint USB V1 para `reports/usb_v1/usb_expert.pt`, o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
 
 ## Operação
 
@@ -35,9 +35,10 @@ Copie o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 
 | --- | --- |
 | HI | HI IDENTIFICADO |
 | BLUETOOTH | BLUETOOTH IDENTIFICADO |
-| OUTRO_OK | AGUARDANDO HI ou BT |
+| USB | USB IDENTIFICADO |
+| OUTRO_OK | AGUARDANDO CHECK ATUAL |
 | DEFEITO | INDÍCIO DE DEFEITO |
-| OFF | PLACA DESLIGADA (HI) ou DISPLAY APAGADO — AGUARDANDO BT (BT) |
+| OFF | PLACA DESLIGADA (HI) ou DISPLAY APAGADO — AGUARDANDO CHECK ATUAL (BT/USB) |
 | INCERTO (score máximo abaixo de 90%) | CLASSIFICAÇÃO INCERTA |
 
 Scores Softmax não são confiança calibrada; OFF é aparência visual, não comprovação elétrica ou de presença. O modelo não aprova/reprova a placa integralmente. Defeitos inéditos e transições podem ser classificados incorretamente. Uso supervisionado experimental.
@@ -91,9 +92,9 @@ Reutilize dataset existente, exclusivamente RECORTES PNG; arquivos com sufixo _O
 
 Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT é carregado somente ao avançar de HI para BT; o validador HI continua exclusivo de HI.
 
-## Sequência neural HI → BT
+## Sequência neural HI → BT → USB
 
-HI e BT exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, o painel mantém HI e BT confirmados como evidência visual histórica e continua mostrando leituras BT, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de BT bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
+HI, BT e USB exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, somente USB passa a analisar frames novos. OFF em USB também é hipótese visual de display apagado, não prova elétrica. Após USB confirmada, o painel mantém HI, BT e USB confirmados como evidência visual histórica e continua mostrando leituras USB, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de qualquer modelo bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
 
 ## Treinamento USB V1 (offline)
 
@@ -104,4 +105,4 @@ Reutilize o dataset de recortes PNG. O especialista USB possui quatro classes: 0
 .\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v1
 ```
 
-Saída: reports/usb_v1/usb_expert.pt (UsbExpertV1) e report.json. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB permanece offline; HI → BT continua a única sequência ativa até autorização de integração.
+Saída: reports/usb_v1/usb_expert.pt (UsbExpertV1) e report.json. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.

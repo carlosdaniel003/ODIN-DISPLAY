@@ -7,11 +7,13 @@ import time
 import numpy as np
 from PyQt6.QtGui import QImage
 
-from .neural_contract import HI_SPEC, BT_SPEC, DISPLAY_THRESHOLD
+from .neural_contract import HI_SPEC, BT_SPEC, USB_SPEC, DISPLAY_THRESHOLD
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HI_MODEL = ROOT / HI_SPEC.output_dir / HI_SPEC.model_filename
 DEFAULT_BT_MODEL = ROOT / BT_SPEC.output_dir / BT_SPEC.model_filename
+DEFAULT_USB_MODEL = ROOT / USB_SPEC.output_dir / USB_SPEC.model_filename
+MODEL_LABELS = {HI_SPEC: "HI V2", BT_SPEC: "BT V1", USB_SPEC: "USB V1"}
 
 
 def value_plane(image):
@@ -59,7 +61,7 @@ class ExpertPredictor:
                 or checkpoint.get("architecture") != spec.architecture
                 or tuple(checkpoint.get("classes", ())) != spec.classes
                 or checkpoint.get("experimental_only") is not True):
-            raise ValueError(f"Checkpoint incompatível com {'HI V2' if spec == HI_SPEC else 'BT V1'} ({spec.architecture}): classes {spec.classes}.")
+            raise ValueError(f"Checkpoint incompatível com {MODEL_LABELS.get(spec, spec.architecture)} ({spec.architecture}): classes {spec.classes}.")
         size = checkpoint.get("input_size")
         if (not isinstance(size, (tuple,list)) or len(size)!=2
                 or any(type(v) is not int or v<16 or v>4096 for v in size)):
@@ -96,3 +98,8 @@ class HiPredictor(ExpertPredictor):
 class BtPredictor(ExpertPredictor):
     def __init__(self, path=DEFAULT_BT_MODEL):
         super().__init__(path, spec=BT_SPEC)
+
+
+class UsbPredictor(ExpertPredictor):
+    def __init__(self, path=DEFAULT_USB_MODEL):
+        super().__init__(path, spec=USB_SPEC)

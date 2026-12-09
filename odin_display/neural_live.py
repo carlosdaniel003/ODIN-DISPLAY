@@ -116,7 +116,7 @@ class NeuralLiveController(QObject):
                 self.min_token = token
                 self.last_token = None
                 self._sync_stage()
-                self._clear("HI CONFIRMADO — AGUARDANDO BT")
+                self._clear(f"{check} CONFIRMADO — AGUARDANDO {self.sequence.current}")
             else:
                 self.panel.set_check(check, self.sequence.confirmed)
 

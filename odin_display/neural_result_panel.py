@@ -7,6 +7,7 @@ from .expert_registry import SPECS, MODEL_NAMES
 LABELS = {
     "HI": ("HI IDENTIFICADO", "#4ade80"),
     "BLUETOOTH": ("BLUETOOTH IDENTIFICADO", "#4ade80"),
+    "USB": ("USB IDENTIFICADO", "#4ade80"),
     "OUTRO_OK": ("AGUARDANDO HI", "#94a3b8"),
     "DEFEITO": ("INDÍCIO DE DEFEITO", "#f87171"),
     "OFF": ("PLACA DESLIGADA", "#67e8f9"),
@@ -70,7 +71,7 @@ class NeuralResultPanel(QFrame):
         self.timing.setStyleSheet("color:#94a3b8;font-size:12px")
         self.timing.setWordWrap(True)
         self.layout_body.addWidget(self.timing)
-        self.progress = QLabel("HI PENDENTE | BT PENDENTE")
+        self.progress = QLabel(" | ".join(f"{name} PENDENTE" for name in SPECS))
         self.progress.setWordWrap(True)
         self.layout_body.addWidget(self.progress)
         self.layout_body.addStretch()
@@ -120,10 +121,10 @@ class NeuralResultPanel(QFrame):
 
     def show_prediction(self, token, prediction):
         message, color = LABELS[prediction.label]
-        if self.check == "BT" and prediction.label == "OFF":
-            message = "DISPLAY APAGADO — AGUARDANDO BT"
-        elif self.check == "BT" and prediction.label == "OUTRO_OK":
-            message = "AGUARDANDO BT"
+        if self.check != "HI" and prediction.label == "OFF":
+            message = f"DISPLAY APAGADO — AGUARDANDO {self.check}"
+        elif prediction.label == "OUTRO_OK":
+            message = f"AGUARDANDO {self.check}"
         if prediction.label not in (*self.classes, "INCERTO") or len(prediction.scores) != len(self.classes):
             raise ValueError("Número de pontuações incompatível.")
         self._set_result(message, color)

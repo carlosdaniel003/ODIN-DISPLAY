@@ -9,7 +9,7 @@ from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
 from odin_display.expert_registry import ExpertRegistry
-from odin_display.neural_contract import BT_SPEC
+from odin_display.neural_contract import BT_SPEC, USB_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
 from odin_display.neural_inference import experimental_prediction
 
@@ -55,9 +55,9 @@ class NeuralLiveTests(unittest.TestCase):
         self.now=10.
         self.snapshot=Mock(return_value=(1,self.image,self.now))
         self.registry=Mock(wraps=ExpertRegistry())
-        self.registry.available_checks=("HI", "BT")
-        self.predictor=self.registry.load.return_value
-        self.predictor.input_size=(200,660)
+        self.registry.available_checks=("HI", "BT", "USB")
+        self.predictor=Mock(input_size=(200,660))
+        self.registry.load.return_value=self.predictor
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
         self.executor=ControlledExecutor()
         self.live=NeuralLiveController(self.registry,self.snapshot,self.panel,
@@ -192,7 +192,7 @@ class NeuralLiveTests(unittest.TestCase):
 
     def test_real_worker_runs_outside_gui_thread(self):
         registry=Mock(wraps=ExpertRegistry())
-        registry.available_checks=("HI", "BT")
+        registry.available_checks=("HI", "BT", "USB")
         gui=threading.get_ident()
         thread_ids=[]
         def load(check):
@@ -220,10 +220,9 @@ class NeuralLiveTests(unittest.TestCase):
         finally:
             real.close()
 
-    def test_hi_to_bt_only_after_stability_and_fresh_frame(self):
-        bt=Mock(input_size=(200,660))
-        bt.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=BT_SPEC)
-        self.registry.load.side_effect=lambda check: self.predictor if check=="HI" else bt
+    def advance_to_usb(self, bt, usb):
+        models={"HI":self.predictor,"BT":bt,"USB":usb}
+        self.registry.load.side_effect=models.__getitem__
         self.start_and_read()
         for token in (3,4):
             self.now+=.11
@@ -233,7 +232,6 @@ class NeuralLiveTests(unittest.TestCase):
             self.live.sample()
         self.assertEqual(self.live.sequence.current,"BT")
         self.assertEqual(self.live.sequence.confirmed,("HI",))
-        self.assertEqual(self.panel.check_label.text(),"BT")
         self.assertEqual(self.panel.bars["BLUETOOTH"].format(),"—")
         self.assertEqual(self.registry.load.call_count,1)
         self.frame(5)
@@ -241,27 +239,73 @@ class NeuralLiveTests(unittest.TestCase):
         self.executor.finish()
         self.live.sample()
         bt.predict.assert_not_called()
-        self.assertEqual(self.registry.load.call_args.args,("BT",))
-        for token in (6,7,8):
+        bt.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=BT_SPEC)
+        self.frame(6)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.assertIn("DISPLAY APAGADO",self.panel.result.text())
+        bt.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=BT_SPEC)
+        for token in (7,8,9):
             self.now+=.11
             self.frame(token)
             self.live.sample()
             self.executor.finish()
             self.live.sample()
         self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
-        self.assertEqual(self.panel.result.text(),"BLUETOOTH IDENTIFICADO")
-        self.assertEqual(self.predictor.predict.call_count,3)
-        bt.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=BT_SPEC)
-        self.frame(9)
+        self.assertEqual(self.live.sequence.current,"USB")
+        self.assertEqual(self.panel.result.text(),"BT CONFIRMADO — AGUARDANDO USB")
+        self.assertEqual(self.panel.bars["USB"].format(),"—")
+        self.assertEqual(self.registry.load.call_count,2)
+
+    def test_full_sequence_only_after_stability_and_fresh_frames(self):
+        bt=Mock(input_size=(200,660))
+        usb=Mock(input_size=(200,660))
+        usb.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=USB_SPEC)
+        self.advance_to_usb(bt,usb)
+        self.frame(10)
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(self.live.sequence.current,"BT")
-        self.assertIn("DISPLAY APAGADO",self.panel.result.text())
-        self.live.start(after_token=9)
+        usb.predict.assert_not_called()
+        self.assertEqual(self.registry.load.call_args.args,("USB",))
+        for token in (11,12,13):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB"))
+        self.assertEqual(self.panel.result.text(),"USB IDENTIFICADO")
+        self.assertEqual(self.predictor.predict.call_count,3)
+        self.assertEqual(bt.predict.call_count,4)
+        self.assertEqual(usb.predict.call_count,3)
+        self.frame(14)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(usb.predict.call_count,4)
+        self.live.start(after_token=14)
         self.assertEqual(self.live.sequence.confirmed,())
         self.assertEqual(self.panel.check_label.text(),"HI")
-        self.assertEqual(self.registry.load.call_count,2)
+        self.assertEqual(self.registry.load.call_count,3)
+
+    def test_missing_usb_blocks_without_fallback(self):
+        bt=Mock(input_size=(200,660))
+        self.advance_to_usb(bt,None)
+        self.registry.load.side_effect=ValueError("USB ausente")
+        self.frame(10)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.current,"USB")
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
+        self.assertFalse(self.live.timer.isActive())
+        self.assertIn("USB ausente",self.panel.result.text())
+        self.assertIn("USB V1",self.panel.model_status.text())
+        self.assertEqual(self.predictor.predict.call_count,3)
+        self.assertEqual(bt.predict.call_count,4)
 
     def test_missing_bt_blocks_without_hi_fallback(self):
         def load(check):

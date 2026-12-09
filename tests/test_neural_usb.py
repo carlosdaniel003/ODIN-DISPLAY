@@ -27,7 +27,7 @@ class USBTests(unittest.TestCase):
                               ("02_NG_USB",240), ("02_NG_BT",200), ("02_NG_FM",220)):
             self.write(root, folder, value)
 
-    def test_labels_and_runtime_unchanged(self):
+    def test_labels_and_runtime_order(self):
         expected = {"01_OK_USB":0, "01_ok_usb":0, "01_OK_HI":1,
                     "01_OK_BT":1, "01_OK_FM":1, "01_OK_AUX":1,
                     "01_OK_OTHER":1, "01_OK_OFF":3, "02_NG_USB":2,
@@ -41,7 +41,7 @@ class USBTests(unittest.TestCase):
         self.assertEqual(label_for("01_OK_USB", spec=BT_SPEC),1)
         self.assertEqual(len({s.architecture for s in (HI_SPEC,BT_SPEC,USB_SPEC)}),3)
         self.assertEqual(len({s.output_dir for s in (HI_SPEC,BT_SPEC,USB_SPEC)}),3)
-        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT"))
+        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB"))
 
     def test_cli_uses_usb_spec_and_requires_goal(self):
         argv=["--epochs","100"]
@@ -106,3 +106,29 @@ class USBTests(unittest.TestCase):
             self.assertFalse((output/BT_SPEC.model_filename).exists())
             self.assertEqual(main(argv),2)
             self.assertEqual(path.read_bytes(),before)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"),"optional PyTorch")
+    def test_usb_predictor_checkpoint_isolation(self):
+        import torch
+        from PyQt6.QtGui import QImage, QColor
+        from odin_display.neural_model import DisplayExpert
+        from odin_display.neural_inference import HiPredictor, BtPredictor, UsbPredictor
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"expert.pt"
+            model=DisplayExpert()
+            image=QImage(80,24,QImage.Format.Format_RGB888)
+            image.fill(QColor(0,0,0))
+            for spec in (HI_SPEC,BT_SPEC,USB_SPEC):
+                torch.save({"architecture":spec.architecture,"classes":spec.classes,
+                            "state_dict":model.state_dict(),"input_size":[24,80],
+                            "experimental_only":True},path)
+                if spec==USB_SPEC:
+                    result=UsbPredictor(path).predict(image)
+                    self.assertEqual(len(result.scores),4)
+                    self.assertIn(result.label,(*USB_SPEC.classes,"INCERTO"))
+                    for other in (HiPredictor,BtPredictor):
+                        with self.assertRaises(ValueError):
+                            other(path)
+                else:
+                    with self.assertRaisesRegex(ValueError,"USB V1"):
+                        UsbPredictor(path)
