@@ -58,7 +58,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(recover_samples(p,images,0,QSize(100,100)),())
         self.assertEqual(p,old)
         self.assertEqual(recover_samples(p,images,0,QSize(100,100),confirmed=True),("A",))
-        self.assertEqual(p["checks"][0]["reference"]["A"],(100,100))
+        self.assertEqual(p["checks"][0]["reference"]["A"],[100,100])
         self.assertEqual(p["checks"][0]["reference"]["B"],old["checks"][0]["reference"]["B"])
         self.assertEqual(validate(p),[])
         self.assertGreater(bounds(p,p["masks"][0])[0],75.9)
