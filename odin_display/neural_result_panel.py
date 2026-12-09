@@ -77,17 +77,22 @@ class NeuralResultPanel(QFrame):
         self.model_status.setText(message)
 
     def _set_result(self, message, color=NEUTRAL):
-        self.result.setText(message)
-        self.result.setStyleSheet(
-            f"font-size:20px;font-weight:700;color:{color};"
-            "background:#0b1220;border:1px solid #34465d;border-radius:6px;padding:8px")
+        if self.result.text() != message:
+            self.result.setText(message)
+        style = (f"font-size:20px;font-weight:700;color:{color};"
+                 "background:#0b1220;border:1px solid #34465d;border-radius:6px;padding:8px")
+        if self.result.styleSheet() != style:
+            self.result.setStyleSheet(style)
 
     def clear_reading(self, message):
         self._set_result(message)
-        self.timing.setText("Inferência: —")
+        if self.timing.text() != "Inferência: —":
+            self.timing.setText("Inferência: —")
         for bar in self.bars.values():
-            bar.setValue(0)
-            bar.setFormat("—")
+            if bar.value() != 0:
+                bar.setValue(0)
+            if bar.format() != "—":
+                bar.setFormat("—")
 
     def show_prediction(self, token, prediction):
         message, color = LABELS[prediction.label]
@@ -95,6 +100,10 @@ class NeuralResultPanel(QFrame):
             raise ValueError("Número de pontuações incompatível.")
         self._set_result(message, color)
         for name, score in zip(CLASSES, prediction.scores):
-            self.bars[name].setValue(round(score*10000))
-            self.bars[name].setFormat(f"{score*100:.2f}%")
+            bar = self.bars[name]
+            value, display = round(score*10000), f"{score*100:.2f}%"
+            if bar.value() != value:
+                bar.setValue(value)
+            if bar.format() != display:
+                bar.setFormat(display)
         self.timing.setText(f"Frame {token} | Inferência + pré-processamento: {prediction.elapsed_ms:.2f} ms")

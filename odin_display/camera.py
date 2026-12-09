@@ -72,6 +72,11 @@ class CameraSession(QObject):
         return self._frame_id
 
     @property
+    def frame_received_at(self):
+        """Monotonic receipt time of the latest frame, not hardware timestamp."""
+        return self._received_at
+
+    @property
     def active_id(self):
         return self._active_id
 

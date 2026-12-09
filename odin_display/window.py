@@ -444,4 +444,5 @@ class MainWindow(QMainWindow):
         image = self.camera.latest_image(max_age=.5)
         if image is None:
             return None
-        return self.camera.frame_id, judgment_image(image, self.video.rotation, self.video.roi)
+        return (self.camera.frame_id, judgment_image(image, self.video.rotation, self.video.roi),
+                self.camera.frame_received_at)

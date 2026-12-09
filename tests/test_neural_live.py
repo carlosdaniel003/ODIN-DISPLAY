@@ -1,5 +1,7 @@
 import os
+import threading
 import unittest
+from concurrent.futures import Future
 from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
@@ -8,6 +10,35 @@ from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
 from odin_display.neural_result_panel import NeuralResultPanel
 from odin_display.neural_inference import experimental_prediction
+
+
+class ControlledExecutor:
+    """Deterministic completion without sleeping or pumping Qt events."""
+    def __init__(self):
+        self.pending = []
+        self.submissions = 0
+        self.closed = False
+
+    def submit(self, fn, *args):
+        if self.closed or self.pending:
+            raise AssertionError("concurrent or closed submission")
+        future = Future()
+        self.pending.append((future, fn, args))
+        self.submissions += 1
+        return future
+
+    def finish(self):
+        future, fn, args = self.pending.pop()
+        try:
+            future.set_result(fn(*args))
+        except Exception as exc:
+            future.set_exception(exc)
+
+    def shutdown(self, **kwargs):
+        self.closed = True
+        for future, _, _ in self.pending:
+            future.cancel()
+        self.pending.clear()
 
 
 class NeuralLiveTests(unittest.TestCase):
@@ -19,69 +50,113 @@ class NeuralLiveTests(unittest.TestCase):
         self.panel=NeuralResultPanel()
         self.image=QImage(660,200,QImage.Format.Format_RGB888)
         self.image.fill(QColor(0,0,0))
-        self.snapshot=Mock(return_value=(1,self.image))
+        self.now=10.
+        self.snapshot=Mock(return_value=(1,self.image,self.now))
         self.registry=Mock()
         self.predictor=self.registry.load_active.return_value
         self.predictor.input_size=(200,660)
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
-        self.live=NeuralLiveController(self.registry,self.snapshot,self.panel)
+        self.executor=ControlledExecutor()
+        self.live=NeuralLiveController(self.registry,self.snapshot,self.panel,
+                                      executor=self.executor,clock=lambda:self.now)
         self.addCleanup(self.panel.close)
         self.addCleanup(self.live.close)
+
+    def frame(self, token, image=None):
+        self.snapshot.return_value=(token,self.image if image is None else image,self.now)
 
     def start_and_read(self):
         self.live.start()
         self.live.sample()
-        self.predictor.predict.assert_not_called()
+        self.executor.finish()
         self.live.sample()
         self.predictor.predict.assert_not_called()
-        self.snapshot.return_value=(2,self.image)
+        self.frame(2)
+        self.live.sample()
+        self.executor.finish()
         self.live.sample()
 
     def test_automatic_load_once_and_distinct_frames(self):
         self.start_and_read()
         self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
         self.live.sample()
-        self.predictor.predict.assert_called_once_with(self.image)
-        self.snapshot.return_value=(3,self.image)
+        self.predictor.predict.assert_called_once()
+        self.frame(3)
+        self.live.sample()
+        self.executor.finish()
         self.live.sample()
         self.assertEqual(self.predictor.predict.call_count,2)
         self.registry.load_active.assert_called_once_with()
+
+    def test_busy_does_not_decode_or_enqueue(self):
+        self.live.start()
+        self.live.sample()
+        count=self.snapshot.call_count
+        for token in range(2,30):
+            self.frame(token)
+            self.live.sample()
+        self.assertEqual(self.snapshot.call_count,count)
+        self.assertEqual(self.executor.submissions,1)
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.executor.submissions,2)
+        self.executor.finish()
+        self.live.sample()
+        self.assertIn("Frame 29",self.panel.timing.text())
 
     def test_no_frame_does_not_load_and_clears_old_result(self):
         self.snapshot.return_value=None
         self.live.start()
         self.live.sample()
-        self.registry.load_active.assert_not_called()
-        self.snapshot.return_value=(1,self.image)
-        self.live.sample()
-        self.snapshot.return_value=(2,self.image)
-        self.live.sample()
-        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+        self.assertEqual(self.executor.submissions,0)
+        self.frame(1)
+        self.start_and_read()
         self.snapshot.return_value=None
         self.live.sample()
         self.assertEqual(self.panel.result.text(),"AGUARDANDO FRAME RECENTE")
         self.assertEqual(self.panel.bars["HI"].format(),"—")
 
-    def test_resume_requires_new_frame_and_reuses_model(self):
+    def test_resume_discards_inflight_and_reuses_model(self):
         self.start_and_read()
+        self.frame(3)
+        self.live.sample()
         self.live.pause("AJUSTANDO")
+        self.live.start(after_token=3)
+        self.executor.finish()
         self.live.sample()
         self.assertEqual(self.panel.bars["HI"].format(),"—")
-        self.live.start(after_token=2)
+        self.frame(4)
         self.live.sample()
-        self.predictor.predict.assert_called_once()
-        self.snapshot.return_value=(3,self.image)
+        self.executor.finish()
         self.live.sample()
-        self.assertEqual(self.predictor.predict.call_count,2)
+        self.assertIn("Frame 4",self.panel.timing.text())
         self.registry.load_active.assert_called_once()
+
+    def test_old_result_expires_while_worker_busy(self):
+        self.start_and_read()
+        self.frame(3)
+        self.live.sample()
+        self.now+=.51
+        self.live.sample()
+        self.assertEqual(self.panel.bars["HI"].format(),"—")
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.panel.bars["HI"].format(),"—")
+        self.frame(4)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertIn("Frame 4",self.panel.timing.text())
 
     def test_bad_crop_recovers_without_reload(self):
         self.start_and_read()
-        self.snapshot.return_value=(3,QImage(661,200,QImage.Format.Format_RGB888))
+        self.frame(3,QImage(661,200,QImage.Format.Format_RGB888))
         self.live.sample()
         self.assertIn("RECORTE INCOMPATÍVEL",self.panel.result.text())
         self.assertEqual(self.panel.bars["HI"].format(),"—")
-        self.snapshot.return_value=(4,self.image)
+        self.frame(4)
+        self.live.sample()
+        self.executor.finish()
         self.live.sample()
         self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
         self.registry.load_active.assert_called_once()
@@ -89,6 +164,8 @@ class NeuralLiveTests(unittest.TestCase):
     def test_missing_model_blocks_without_retry_loop(self):
         self.registry.load_active.side_effect=ValueError("modelo ausente")
         self.live.start()
+        self.live.sample()
+        self.executor.finish()
         self.live.sample()
         self.live.sample()
         self.registry.load_active.assert_called_once()
@@ -98,12 +175,43 @@ class NeuralLiveTests(unittest.TestCase):
 
     def test_prediction_error_and_close(self):
         self.start_and_read()
-        self.snapshot.return_value=(3,self.image)
+        self.frame(3)
         self.predictor.predict.side_effect=RuntimeError("falha")
+        self.live.sample()
+        self.executor.finish()
         self.live.sample()
         self.assertFalse(self.live.timer.isActive())
         self.assertEqual(self.panel.bars["HI"].format(),"—")
         self.assertIn("falha",self.panel.result.text())
         self.live.close()
         self.assertIsNone(self.live.predictor)
-        self.assertFalse(self.live.timer.isActive())
+        self.assertTrue(self.executor.closed)
+
+    def test_real_worker_runs_outside_gui_thread(self):
+        registry=Mock()
+        gui=threading.get_ident()
+        thread_ids=[]
+        def load():
+            thread_ids.append(threading.get_ident())
+            return self.predictor
+        def predict(image):
+            thread_ids.append(threading.get_ident())
+            return experimental_prediction((.97,.01,.01,.01),5)
+        registry.load_active.side_effect=load
+        self.predictor.predict.side_effect=predict
+        real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now)
+        try:
+            real.start()
+            real.sample()
+            real._job[0].result(timeout=5)
+            real.sample()
+            self.frame(2)
+            real.sample()
+            real._job[0].result(timeout=5)
+            real.sample()
+            self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+            self.assertEqual(len(thread_ids),2)
+            self.assertNotEqual(thread_ids[0],gui)
+            self.assertEqual(thread_ids[0],thread_ids[1])
+        finally:
+            real.close()

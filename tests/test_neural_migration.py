@@ -65,15 +65,16 @@ class NeuralMigrationTests(unittest.TestCase):
         window=self.window
         frame=QImage(100,40,QImage.Format.Format_RGB888)
         frame.fill(QColor(20,100,200))
-        camera=Mock(active_id="usb", frame_id=7, requested_format="format")
+        camera=Mock(active_id="usb", frame_id=7, requested_format="format", frame_received_at=12.5)
         camera.latest_image.return_value=frame
         window.camera=camera
         try:
             window._roi_size=(100,40)
             window.video.rotation=90
             window.video.roi=(0.1,0.2,0.5,0.5)
-            token,crop=window._neural_snapshot()
+            token,crop,received=window._neural_snapshot()
             self.assertEqual(token,7)
+            self.assertEqual(received,12.5)
             self.assertEqual(crop,judgment_image(frame,90,window.video.roi))
             camera.latest_image.assert_called_once_with(max_age=.5)
             camera.latest_image.return_value=None
