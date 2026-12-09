@@ -14,9 +14,11 @@ from odin_display.generate_defects import digest
 from odin_display.neural_dataset import scan
 from odin_display.neural_evaluation import summarize
 from odin_display.neural_training import balanced_order
-from odin_display.resilience_training_data import partition, reviewed_entries
+from odin_display.resilience_training_data import partition, reviewed_entries, screen_candidates, prepare
 from odin_display.train_resilience import run, verify_baseline, plan_models
-from odin_display.segment_geometry import SEGMENTS, SIZE
+from odin_display.segment_geometry import SEGMENTS, SIZE, bounds, read_segments
+from odin_display.neural_dataset import Sample
+from odin_display.synthetic_defects import Reference, Fault, render
 
 
 class ResilienceTrainingTests(unittest.TestCase):
@@ -163,3 +165,34 @@ class ResilienceTrainingTests(unittest.TestCase):
             report=run(self.audit,self.review,self.baseline,self.dataset,self.batch,
                        registry=self.registry,root=self.root)
         self.assertTrue(all(r["status"]=="META_NAO_ATINGIDA" for r in report["models"]))
+
+    def test_automatic_screening_reads_actual_pixels(self):
+        original=np.full(SIZE,12,np.uint8)
+        states=tuple(int(c in glyph) for glyph in ("","BCEFG","BC","") for c in "ABCDEFG")+(0,0)
+        for seg,state in zip(SEGMENTS,states):
+            x,y,w,h=bounds(seg)
+            if state:
+                original[y:y+h,x:x+w]=240
+        ref=Reference("01_OK_HI/ok.png","HI",digest(original),original,*read_segments(original))
+        rendered,reason=render(ref,Fault("character_missing",(15,16)),[ref])
+        self.assertEqual(reason,"accepted")
+        values,after,_=rendered
+        source=Sample(ref.path,"01_OK_HI",0,ref.digest,original)
+        candidate=Sample("02_NG_HI/valid.png","02_NG_HI",2,digest(values),values)
+        row={"file":candidate.path,"source":source.path,"source_states":states,
+             "observed_states":after,"segments":["3B","3C"],"kind":"character_missing","donor":None}
+        wrong=Sample("02_NG_HI/wrong.png","02_NG_HI",2,digest(original),original)
+        bad=dict(row,file=wrong.path)
+        accepted,rejected=screen_candidates([candidate,wrong],[row,bad],[source],("HI",))
+        self.assertEqual(accepted,[row])
+        self.assertEqual(rejected,[{"file":wrong.path,"reason":"leitura_incompativel"}])
+
+    def test_prepare_without_manual_review_uses_screening(self):
+        with patch("odin_display.resilience_training_data.screen_candidates",
+                   return_value=(self.entries,[])) as screen:
+            split,_,_=prepare(self.batch,self.dataset,None,self.registry.available_checks)
+        screen.assert_called_once()
+        self.assertEqual(split["selection_method"],"automatic_structural_screening")
+        self.assertFalse(split["human_reviewed"])
+        self.assertEqual(split["accepted"],10)
+        self.assertEqual(split["rejected_candidates"],[])

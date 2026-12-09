@@ -1,4 +1,4 @@
-"""Stage 3: train reviewed synthetic candidates, hold out sources, never activate."""
+"""Stage 3: train screened synthetic candidates, hold out sources, never activate."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -139,6 +139,8 @@ def run(audit, review, previous, dataset, batch, *, epochs=100, seed=42, batch_s
     if any(s.pixels.shape!=SIZE for s in real):
         raise ValueError("Dataset real exige recortes nativos 660x200.")
     results=[]
+    print("Seleção:",split["selection_method"],"| candidatos:",split["accepted"],
+          "| descartados:",split["rejected"],flush=True)
     print("Divisão:",{k:len(split[k]) for k in ("train","validation","cross_excluded")},flush=True)
     with TemporaryDirectory(prefix="odin-resilience-") as tmp:
         directory=Path(tmp)
@@ -201,13 +203,13 @@ def run(audit, review, previous, dataset, batch, *, epochs=100, seed=42, batch_s
             "limitations":["Validação por hashes de origem/doador, não por placas ou sessões conhecidas.",
                            "Lote sintético preexistente; cruzamentos excluídos, não teste independente.",
                            "Acervo real regressão inclui fotos usadas em treino e modelos anteriores.",
-                           "Revisão humana não comprova fidelidade física. Nenhuma ativação automática."]}
+                           "Triagem automática ou revisão visual não comprova fidelidade física. Nenhuma ativação automática."]}
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit",type=Path,required=True)
-    parser.add_argument("--review",type=Path,required=True)
+    parser.add_argument("--review",type=Path,help="Opcional: revisão manual; sem arquivo, triagem automática.")
     parser.add_argument("--baseline",type=Path,required=True)
     parser.add_argument("--batch",type=Path,required=True)
     parser.add_argument("--dataset",type=Path,default=Path("dataset"))
@@ -222,10 +224,11 @@ def main(argv=None):
                 or not output.is_relative_to((ROOT/"reports"/"resilience_training").resolve())
                 or output.is_relative_to(args.dataset.resolve()) or output.is_relative_to(args.batch.resolve())):
             raise ValueError("Informe relatório novo em reports/resilience_training.")
-        a,r,b=args.audit.read_bytes(),args.review.read_bytes(),args.baseline.read_bytes()
-        report=run(json.loads(a),json.loads(r),json.loads(b),args.dataset,args.batch,
+        a,b=args.audit.read_bytes(),args.baseline.read_bytes()
+        r=args.review.read_bytes() if args.review is not None else None
+        report=run(json.loads(a),json.loads(r) if r is not None else None,json.loads(b),args.dataset,args.batch,
                    epochs=args.epochs,seed=args.seed,batch_size=args.batch_size)
-        report.update(audit_sha256=sha256(a).hexdigest(),review_sha256=sha256(r).hexdigest(),
+        report.update(audit_sha256=sha256(a).hexdigest(),review_sha256=sha256(r).hexdigest() if r is not None else None,
                       baseline_sha256=sha256(b).hexdigest())
         output.parent.mkdir(parents=True,exist_ok=True)
         with output.open("x",encoding="utf-8") as handle:
