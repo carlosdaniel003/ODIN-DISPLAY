@@ -32,11 +32,12 @@ class Sample:
     pixels: np.ndarray
 
 
-def scan(root):
+def scan(root, *, skip_originals=False):
     root = Path(root)
     if not root.is_dir():
         raise ValueError("Dataset inexistente: " + str(root))
     samples, sizes, seen, duplicates, ignored, empty = [], Counter(), {}, [], [], []
+    skipped_originals = []
     for folder in sorted(root.iterdir()):
         if not folder.is_dir():
             continue
@@ -45,6 +46,10 @@ def scan(root):
             ignored.append(folder.name)
             continue
         paths = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower()==".png")
+        if skip_originals:
+            skipped_originals.extend(p.relative_to(root).as_posix() for p in paths
+                                     if p.stem.upper().endswith("_ORIGINAL"))
+            paths = [p for p in paths if not p.stem.upper().endswith("_ORIGINAL")]
         if not paths:
             empty.append(folder.name)
         for path in paths:
@@ -68,6 +73,8 @@ def scan(root):
              "counts_by_class":{name:sum(s.label==i for s in samples) for i,name in enumerate(CLASSES)},
              "unique_by_class":{name:sum(s.label==i for s in seen.values()) for i,name in enumerate(CLASSES)},
              "sizes":dict(sizes),"duplicates":duplicates,"ignored_folders":ignored,"empty_folders":empty}
+    if skip_originals:
+        audit["skipped_originals"] = skipped_originals
     return samples,list(seen.values()),audit
 
 

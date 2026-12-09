@@ -1,6 +1,6 @@
 # Arquitetura — migração neural
 
-## Fluxo ativo — migração etapas 1 a 4
+## Fluxo ativo — migração etapas 1 a 5
 
 main.py → window.MainWindow → CameraSession/LivePreview e NeuralLiveController. expert_registry registra apenas HI. neural_live.py possui o único timer de classificação ativa (100 ms), snapshot recente nativo de judgment_image, carga preguiçosa de HiPredictor, cache do modelo, deduplicação por frame_id e bloqueios de dimensão/falha. ThreadPoolExecutor com um trabalhador; um Future por vez, sem fila de imagens, sem decodificar enquanto ocupado. GUI transfere cópia de QImage, não câmera ou widgets; colhe Future concluído sem bloquear. Timestamp monotônico de recepção e geração invalidam resultados vencidos ou anteriores a pausas. Não há segunda câmera ou inferência no paintEvent; saída não cancela computação CPU já em curso. Atualizações visuais repetidas de texto/estilo/barras evitadas. Latência e responsividade no equipamento ainda não medidas. neural_contract concentra classes, arquitetura e limiar; neural_result_panel recebe resultados e exibe estado, não decide. Janela pausa em seleção de ROI, configuração e fotografia, reinicia após alteração com barreira de frame_id; desconexão e fechamento param timer. Não há receita, suporte, máscaras, Sequence, julgamento final ou fallback no runtime. Diálogo anterior e módulos/testes legados preservados inativos até etapa de limpeza. Pesos locais experimentais, sem homologação produtiva.
 
@@ -116,3 +116,7 @@ neural_inference.py carrega checkpoint local explicitamente experimental (weight
 ## Revisão HI V2 — quatro classes
 
 neural_dataset.py define a ordem HI, OUTRO_OK, DEFEITO, OFF e o identificador HiExpertV2. OFF tem precedência sobre o prefixo 01_OK_. neural_model.py mantém o extrator V1 e dimensiona a saída pela lista de classes. train_hi.py balanceia, avalia e registra as quatro classes e a classificação exibida após o limiar comum de 90%. neural_inference.py aceita somente checkpoint V2 de quatro classes, carregado de reports/hi_v2; V1 permanece local, incompatível com esta saída. neural_test_dialog.py exibe OFF como PLACA DESLIGADA, hipótese exclusivamente visual. Nenhuma alteração na Sequence, presença, captura ou receita.
+
+## Auditoria HI V2 — etapa 5
+
+validate_hi.py é CLI offline, não importado pelo runtime. Reutiliza scan (opção explícita para ignorar PNGs _ORIGINAL; treino mantém padrão), hashes V da época treinada e HiPredictor. Compara pixels da decodificação Qt contra V do carregador; regressão por hashes únicos, faltantes/conflitos explícitos, fotos novas deduplicadas contra relatório e dataset atual. Matriz 4×6 inclui INCERTO e ERRO; cobertura ausente não é 100%. Latência descritiva inclui primeira leitura, não mede pipeline de câmera/UI. Relatório novo com SHA-256 de pesos e treino, sem vínculo criptográfico retroativo nem prova de independência física. Não modifica runtime ou pesos; validação em máquina e condições reais obrigatória.
