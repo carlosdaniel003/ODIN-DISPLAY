@@ -1,14 +1,13 @@
 """Read-only HI V2 regression and fresh-capture validation; no production verdict."""
 import argparse
-from collections import defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
-import statistics
 import time
 
 from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
 from .neural_dataset import scan
+from .neural_evaluation import evaluate, latency_stats, summarize
 
 OUTPUT_CLASSES = (*CLASSES, "INCERTO", "ERRO")
 
@@ -51,76 +50,6 @@ def fresh_members(samples, known_hashes):
     """Exact V-plane deduplication is not proof of physical independence."""
     return ([s for s in samples if s.digest not in known_hashes],
             [s.path for s in samples if s.digest in known_hashes])
-
-
-def latency_stats(values):
-    if not values:
-        return None
-    values = sorted(values)
-    rank = .95 * (len(values) - 1)
-    lo = int(rank)
-    hi = min(lo + 1, len(values) - 1)
-    p95 = values[lo] + (values[hi] - values[lo]) * (rank - lo)
-    return {"n": len(values), "min_ms": min(values),
-            "median_ms": statistics.median(values),
-            "mean_ms": statistics.fmean(values), "p95_ms": p95,
-            "max_ms": max(values)}
-
-
-def summarize(rows):
-    folders = defaultdict(lambda: {"total": 0, "correct": 0})
-    matrix = [[0] * len(OUTPUT_CLASSES) for _ in CLASSES]
-    latencies = []
-    for row in rows:
-        expected, actual = row["expected"], row["displayed"]
-        matrix[CLASSES.index(expected)][OUTPUT_CLASSES.index(actual)] += 1
-        record = folders[row["folder"]]
-        record["total"] += 1
-        record["correct"] += int(expected == actual)
-        if row.get("elapsed_ms") is not None:
-            latencies.append(row["elapsed_ms"])
-    for record in folders.values():
-        record["accuracy"] = record["correct"] / record["total"]
-    per_class = {}
-    for i, name in enumerate(CLASSES):
-        total = sum(matrix[i])
-        per_class[name] = {"total": total, "correct": matrix[i][i],
-                           "accuracy": matrix[i][i] / total if total else None}
-    correct = sum(matrix[i][i] for i in range(len(CLASSES)))
-    covered = all(r["total"] > 0 for r in per_class.values())
-    return {"total": len(rows), "correct": correct,
-            "accuracy": correct / len(rows) if rows else None,
-            "four_classes_covered": covered,
-            "all_correct": bool(rows) and correct == len(rows),
-            "all_four_classes_correct": covered and correct == len(rows),
-            "folders": dict(folders), "classes": per_class,
-            "confusion_rows": list(CLASSES), "confusion_columns": list(OUTPUT_CLASSES),
-            "confusion_matrix": matrix, "latency": latency_stats(latencies),
-            "errors": [r for r in rows if r["expected"] != r["displayed"]],
-            "images": rows}
-
-
-def evaluate(root, samples, predictor):
-    import numpy as np
-    from PyQt6.QtGui import QImage
-    from .neural_inference import value_plane
-
-    rows = []
-    for sample in samples:
-        row = {"file": sample.path, "folder": sample.folder,
-               "pixel_sha256": sample.digest, "expected": CLASSES[sample.label]}
-        try:
-            image = QImage.fromData((root / sample.path).read_bytes(), "PNG")
-            # Check the actual Qt decoding path against the training V-plane.
-            if image.isNull() or not np.array_equal(value_plane(image), sample.pixels):
-                raise ValueError("Decodificação Qt não corresponde aos pixels do dataset.")
-            result = predictor.predict(image)
-            row.update({"displayed": result.label, "scores": dict(zip(CLASSES, result.scores)),
-                        "elapsed_ms": result.elapsed_ms})
-        except Exception as exc:
-            row.update({"displayed": "ERRO", "elapsed_ms": None, "error": str(exc)})
-        rows.append(row)
-    return summarize(rows)
 
 
 def main(argv=None):

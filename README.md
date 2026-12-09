@@ -134,3 +134,13 @@ Saída nova: reports/aux_v1/aux_expert.pt (AuxExpertV1) e report.json. Meta de 1
 ## Ciclo visual OK/NG
 
 Cartões dos cinco CHECKS: azul ATUAL, verde APROVADO, cinza PENDENTE e vermelho REPROVADO. Mensagem persistente de avanço acima dos cartões. Após AUX confirmada, banner OK 5/5 e retorno imediato a HI (sem exigir OFF após OK). O banner permanece até novo avanço/NG ou reset manual. DEFEITO válido em qualquer CHECK, com limiar existente >=90%, trava NG imediatamente; a prévia exibe o exato recorte inferido e mantém os scores desse frame. A câmera continua adquirindo imagens; somente o especialista que reprovou monitora OFF. Liberação NG: ao menos três frames distintos consecutivos OFF cobrindo >=1s, lacuna <=500ms. Piscadas breves, INCERTO, OUTRO_OK, perda de câmera ou F2 não liberam. Ajustes de geometria, foto e troca de dispositivo bloqueados durante NG; reconexão do mesmo dispositivo pode retomar o monitoramento. A captura de nova placa retorna a HI após OFF. O julgamento existe na sessão, não é persistido nem comunicado a equipamento externo. O retorno imediato após OK depende de separação física correta das placas. Validação em produção ainda necessária.
+
+## Auditoria geral dos cinco especialistas
+
+Feche o ODIN antes de auditar para evitar concorrência de CPU. Depois de acrescentar fotografias rotuladas ao dataset, execute:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.audit_experts --report "reports/auditoria_geral/audit_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+O comando usa as versões ativas do registro, carrega uma rede por vez e avalia todos os recortes PNG rotulados, ignorando _ORIGINAL. Mesma decodificação Qt, contrato e limiar de 90% da inspeção. PRESERVAR = todas as imagens corretas; RETREINAR = classificação incorreta ou incerta; VERIFICAR = problema técnico, pesos ausentes/incompatíveis ou dataset inválido. O relatório JSON registra hash dos pesos, auditoria do dataset, acertos por pasta/classe, matriz de confusão, scores e caminhos dos erros. Retorno 0: todas preservadas; 1: retreinamento indicado; 2: erro técnico (tem prioridade). Não altera fotos, pesos, versões ativas ou relatórios existentes. Sem retreinamento automático. Não comprova desempenho independente ou cobertura de imagens anteriormente removidas do acervo.
