@@ -46,3 +46,7 @@ ExpertPredictor valida spec específica; HiPredictor/BtPredictor/UsbPredictor pr
 ## Especialista USB — treino offline e ativação V2
 
 USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 (schema odin-usb-expert-v1) e caminho ativo reports/usb_v2/usb_expert.pt. A V1 permanece em reports/usb_v1, sem fallback automático. O diretório da V2 é também o default protegido de treino; futuras versões devem usar saída nova explícita. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. Treinamento e pesos HI/BT permanecem inalterados. UsbPredictor e registro USB ativados na sequência HI → BT → USB; validação física pendente.
+
+## Especialista FM V1 — treino offline
+
+FM_SPEC em neural_contract.py define alvo 01_OK_FM, classes FM/OUTRO_OK/DEFEITO/OFF, arquitetura FmExpertV1, schema odin-fm-expert-v1 e saída reports/fm_v1/fm_expert.pt. train_fm.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. Sem alterações no registro ativo, controlador, câmera ou pesos HI/BT/USB. FM não participa da sequência até autorização posterior.

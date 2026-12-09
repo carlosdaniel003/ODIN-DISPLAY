@@ -106,3 +106,14 @@ Reutilize o dataset de recortes PNG. O especialista USB possui quatro classes: 0
 ```
 
 Saída V2: reports/usb_v2/usb_expert.pt (contrato UsbExpertV1) e report.json. A V2 já treinada é ativa; preserve a V1 em reports/usb_v1. O identificador de arquitetura e schema do relatório permanecem os mesmos porque as camadas não mudaram. Para um treino futuro autorizado, use outro diretório novo (por exemplo reports/usb_v3), não sobrescreva a V2. Falta de V2 bloqueia USB sem fallback. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.
+
+## Treinamento FM V1 (offline)
+
+Reutilize o dataset de recortes PNG. Classes: 01_OK_FM = FM; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive 02_NG_FM. Ignora PNGs _ORIGINAL. Mesma CNN e motor de treinamento, com pesos independentes.
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.train_fm --audit
+.\.venv\Scripts\python.exe -m odin_display.train_fm --epochs 100 --output reports/fm_v1
+```
+
+Saída nova: reports/fm_v1/fm_expert.pt (FmExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. A avaliação é reaplicação ao acervo, não teste independente. FM permanece offline até autorização de integração; sequência HI → BT → USB inalterada.
