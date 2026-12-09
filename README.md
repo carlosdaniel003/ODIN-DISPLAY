@@ -196,3 +196,17 @@ Teste da etapa:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_synthetic_defects.py" -v
 ```
+
+## Generalização — etapa 2: auditoria de resistência neural
+
+Feche o ODIN e use o lote gerado na etapa 1:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.audit_resilience --batch "reports/synthetic_defects/lote_20261209_141856" --report "reports/resilience/audit_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+Substitua o caminho em futuros lotes. Confere manifesto, arquivos, hashes V dos candidatos, origens e doadores, estados e contagens; rejeita lote adulterado ou incompatível. Usa os cinco pesos ativos, um por vez, pela mesma avaliação Qt do ODIN, limiar 90%. DEFEITO = detecção do candidato; CHECK_INCORRETO = classe-alvo indevida, risco de avanço; OUTRO_OK = não detectado, sem avanço; OFF = risco de liberação indevida; INCERTO = não confirma CHECK; ERRO = falha técnica. O relatório registra cada inferência, scores, latências, métricas por modo/tipo/segmento/origem e casos HI sem I. Segmentos de falhas múltiplas participam de mais de um grupo, sem somar esses grupos como total de imagens. Saída 0: todos candidatos detectados; 1: falha de detecção; 2: erro técnico. Não altera nenhum arquivo de origem, peso ou julgamento, nem treina. Resultados de stress em candidatos sujeitos a revisão, sem independência física ou avaliação temporal. A etapa seguinte precisa de autorização.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_neural_resilience.py" -v
+```
