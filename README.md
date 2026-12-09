@@ -180,3 +180,19 @@ Auditoria offline, mesma função utilizada na prévia congelada:
 O relatório v2 inclui nome, tipo e coordenadas de cada segmento sugerido. A distância representa divergência de estados conhecidos dividida por 30, não confiança. Calibração sobre 28 imagens reais: 4D localizado em todos os nove NG; uma foto FM também tem indicador FM apagado em relação ao OK, hipótese que precisa de confirmação. Não confundir cobertura com validação independente.
 
 Correção BT: quando a referência do segundo caractere é DEF (L) e a leitura completa é BCDEFG, os três segmentos adicionais B/C/G são considerados indeterminados para o destaque, conforme retorno do operador sobre falsos marcadores. A regra só se aplica após identificação não ambígua de BT; não desativa segmentos individualmente e não muda julgamento ou a métrica de divergência bruta. A mesma combinação, caso seja defeito real em outra placa, não pode ser distinguida por essa regra auxiliar. Recortes OK nativos dessa variação ainda são necessários para validação física.
+
+## Generalização — etapa 1: candidatos de defeitos sintéticos
+
+Com ODIN fechado, gere um lote isolado a partir das referências OK atuais:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.generate_defects --output "reports/synthetic_defects/lote_$(Get-Date -Format yyyyMMdd_HHmmss)"
+```
+
+Gera recortes PNG de luminosidade V nativa 660x200 separados do dataset, em pastas 02_NG por modo. Simula faltas individuais, segmentos extras usando uma referência doadora na mesma posição, redução de brilho, caracteres inteiros faltando e pares de faltas. Usa a geometria calibrada, verifica estados após a edição, descarta padrões OK conhecidos, OFF, frequências plausíveis, variante BT ambígua e alterações não pretendidas. Não gera todos os defeitos possíveis; quando não há doador ou leitura confiável, descarta a tentativa. O manifesto registra origens, doadores, hashes V, estados, segmentos, descartes e quantidades. Todos os resultados são candidatos para revisão, não defeitos reais confirmados. Não copie para o dataset nesta etapa. Não altera o julgamento, pesos, fotos ou parâmetros da câmera; não executa treino ou auditoria de resistência. Não use variantes da mesma foto (incluindo fontes doadoras) para demonstrar independência. A aparência do halo, reflexos e fundo reconstruído pode diferir de defeitos físicos; revisão visual e fotos reais inéditas continuam necessárias.
+
+Teste da etapa:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_synthetic_defects.py" -v
+```
