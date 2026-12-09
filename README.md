@@ -94,3 +94,14 @@ Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% da
 ## Sequência neural HI → BT
 
 HI e BT exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, o painel mantém HI e BT confirmados como evidência visual histórica e continua mostrando leituras BT, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de BT bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
+
+## Treinamento USB V1 (offline)
+
+Reutilize o dataset de recortes PNG. O especialista USB possui quatro classes: 01_OK_USB = USB; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive 02_NG_USB. Ignora PNGs _ORIGINAL e usa a mesma CNN e motor de treinamento de HI/BT, com pesos independentes.
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.train_usb --audit
+.\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v1
+```
+
+Saída: reports/usb_v1/usb_expert.pt (UsbExpertV1) e report.json. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB permanece offline; HI → BT continua a única sequência ativa até autorização de integração.

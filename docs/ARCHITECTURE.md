@@ -42,3 +42,7 @@ neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com alias
 ## Integração BT V1
 
 ExpertPredictor valida spec específica; HiPredictor/BtPredictor preservam arquivos e classes independentes. NeuralSequence pura exige três frames distintos e 200 ms de evidência observada, lacuna <=500 ms. Controlador GUI mantém cache de modelos por CHECK, job único com geração e identidade do especialista. Avanço HI→BT invalida leitura e exige frame novo; carregamento não classifica frame anterior. Perda/pausa/F2 reinicia sequência. Painel reutiliza as quatro barras e troca rótulos do CHECK; OFF no BT indica display apagado, sem reinício ou confirmação. BT confirmada permanece monitorada até reinício explícito ou perda/ajustes. Sem julgamento final. Nenhuma segunda câmera, fila ou inferência simultânea dos dois especialistas.
+
+## Especialista USB V1 — treino offline
+
+USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 e saída reports/usb_v1/usb_expert.pt. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. A sequência ativa, registro de especialistas de runtime, pesos HI/BT, interface e câmera permanecem inalterados. USB ainda não possui preditor ativo; integração depende de autorização e validação física.
