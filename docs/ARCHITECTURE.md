@@ -50,3 +50,7 @@ USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFE
 ## Especialista FM V1 — treino offline e integração
 
 FM_SPEC em neural_contract.py define alvo 01_OK_FM, classes FM/OUTRO_OK/DEFEITO/OFF, arquitetura FmExpertV1, schema odin-fm-expert-v1 e saída reports/fm_v1/fm_expert.pt. train_fm.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. FmPredictor usa o mesmo carregador, com validação específica de FM; registro inclui FM após USB. Painel reutiliza as quatro barras e progresso, controlador compartilhado inalterado. Sem alterações na câmera ou pesos HI/BT/USB. Validação física pendente.
+
+## Especialista AUX V1 — treino offline
+
+AUX_SPEC em neural_contract.py define alvo 01_OK_AUX, classes AUX/OUTRO_OK/DEFEITO/OFF, arquitetura AuxExpertV1, schema odin-aux-expert-v1 e saída reports/aux_v1/aux_expert.pt. train_aux.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. Sem alterações no registro ativo, controlador, câmera ou pesos HI/BT/USB/FM. AUX não participa da sequência até autorização posterior.

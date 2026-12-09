@@ -118,3 +118,14 @@ Reutilize o dataset de recortes PNG. Classes: 01_OK_FM = FM; 01_OK_OFF = OFF; de
 ```
 
 Saída nova: reports/fm_v1/fm_expert.pt (FmExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. A avaliação é reaplicação ao acervo, não teste independente. FM V1 está integrado após USB V2; use o checkpoint existente, sem retreinar. Valide diferentes frequências e capturas inéditas.
+
+## Treinamento AUX V1 (offline)
+
+Reutilize o dataset de recortes PNG. Classes: 01_OK_AUX = AUX; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive eventual 02_NG_AUX. Ignora PNGs _ORIGINAL. Mesma CNN e motor de treinamento, pesos independentes.
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.train_aux --audit
+.\.venv\Scripts\python.exe -m odin_display.train_aux --epochs 100 --output reports/aux_v1
+```
+
+Saída nova: reports/aux_v1/aux_expert.pt (AuxExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. Avaliação por reaplicação ao acervo, não teste independente. AUX permanece offline até autorização de integração; sequência HI → BT → USB → FM inalterada. Ausência de defeitos AUX específicos no dataset limita a validação desse tipo de defeito.
