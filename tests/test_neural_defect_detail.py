@@ -76,3 +76,24 @@ class DefectDetailTests(unittest.TestCase):
         r=compare(ref,[('01_OK_BT/wrong.png',np.zeros((80,80),np.uint8))])
         self.assertEqual(r.reference_count,0)
         self.assertIn('utilizável',r.message)
+
+    def test_bt_confirmed_combination_keeps_4d_only(self):
+        ref=pattern()
+        actual=pattern(overrides={'2B':True,'2C':True,'2G':True,'4D':False})
+        r=compare(actual,[('01_OK_BT/ok.png',ref)])
+        self.assertEqual([(v.segment,v.kind) for v in r.regions],[('4D','missing')])
+
+    def test_bt_partial_combination_still_localized(self):
+        ref=pattern()
+        for extra in ('2B','2C','2G'):
+            with self.subTest(extra=extra):
+                actual=pattern(overrides={extra:True,'4D':False})
+                r=compare(actual,[('01_OK_BT/ok.png',ref)])
+                self.assertEqual([(v.segment,v.kind) for v in r.regions],[(extra,'extra'),('4D','missing')])
+
+    def test_bt_exception_not_applied_to_other_modes(self):
+        ref=pattern()
+        actual=pattern(overrides={'2B':True,'2C':True,'2G':True,'4D':False})
+        r=compare(actual,[('01_OK_USB/ok.png',ref)])
+        self.assertEqual([(v.segment,v.kind) for v in r.regions],
+                         [('2B','extra'),('2C','extra'),('2G','extra'),('4D','missing')])

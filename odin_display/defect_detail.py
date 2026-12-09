@@ -50,6 +50,16 @@ def numeric_expected(observed, fallback):
     return consensus([d for d,n in zip(DIGITS,distances) if n==best])
 
 
+def defer_bt_variation(observed, expected):
+    """Do not assert faults in the jointly lit BT variation confirmed by operator."""
+    # Nominal second glyph L (DEF); observed alternative BCDEFG. The operator
+    # confirmed B/C/G were false marks together, not individually. Preserve
+    # all other segment comparisons and the original mode-selection distance.
+    if tuple(expected[7:14]) == (0,0,0,1,1,1,0) and tuple(observed[7:14]) == (0,1,1,1,1,1,1):
+        for index in (8,9,13):  # 2B, 2C, 2G
+            expected[index] = None
+
+
 def region_for(segment, dx, dy, kind):
     if segment.name=='FM': w,h=52,36
     elif segment.name=='PONTO': w,h=16,16
@@ -86,6 +96,8 @@ def compare(values, references):
         return Detail('Localização indisponível: padrão físico ambíguo.',reference=name,
                       reference_count=count,distance=distance)
     expected=list(consensus([c[3] for c in plausible]))
+    if mode=='BT':
+        defer_bt_variation(observed, expected)
     if mode=='FM':
         for start in range(0,28,7):
             expected[start:start+7]=numeric_expected(observed[start:start+7],expected[start:start+7])

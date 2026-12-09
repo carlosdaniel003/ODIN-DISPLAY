@@ -178,3 +178,5 @@ Auditoria offline, mesma função utilizada na prévia congelada:
 ```
 
 O relatório v2 inclui nome, tipo e coordenadas de cada segmento sugerido. A distância representa divergência de estados conhecidos dividida por 30, não confiança. Calibração sobre 28 imagens reais: 4D localizado em todos os nove NG; uma foto FM também tem indicador FM apagado em relação ao OK, hipótese que precisa de confirmação. Não confundir cobertura com validação independente.
+
+Correção BT: quando a referência do segundo caractere é DEF (L) e a leitura completa é BCDEFG, os três segmentos adicionais B/C/G são considerados indeterminados para o destaque, conforme retorno do operador sobre falsos marcadores. A regra só se aplica após identificação não ambígua de BT; não desativa segmentos individualmente e não muda julgamento ou a métrica de divergência bruta. A mesma combinação, caso seja defeito real em outra placa, não pode ser distinguida por essa regra auxiliar. Recortes OK nativos dessa variação ainda são necessários para validação física.
