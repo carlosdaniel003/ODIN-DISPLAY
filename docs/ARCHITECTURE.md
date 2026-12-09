@@ -2,7 +2,7 @@
 
 ## Fluxo ativo
 
-main.py → MainWindow → CameraSession / LivePreview → recorte nativo → NeuralLiveController → ExpertRegistry → HiPredictor → NeuralResultPanel.
+main.py → MainWindow → CameraSession / LivePreview → recorte nativo → NeuralLiveController → ExpertRegistry → ExpertPredictor → NeuralResultPanel.
 
 ### Captura e interface
 
@@ -16,8 +16,8 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 
 ### Neural
 
-- neural_contract.py: classes HI, OUTRO_OK, DEFEITO, OFF, arquitetura HiExpertV2 e limiar de exibição 90%.
-- expert_registry.py: somente HI registrado, carregamento tardio; ponto de extensão para especialistas futuros.
+- neural_contract.py: contratos HI V2 e BT V1, cada um com quatro classes, limiar de exibição comum de 90%.
+- expert_registry.py: HI e BT registrados em ordem fixa; carregamento tardio. neural_sequence.py: confirmação visual temporal e progresso, sem veredito.
 - neural_model.py: CNN compartilhada com treino, quatro convoluções, pooling adaptativo e saída de quatro classes. V=max(RGB)/255.
 - neural_inference.py: checkpoint local experimental, weights_only, CPU, validação de arquitetura/classes/tamanho/pesos finitos; eval/inference_mode, sem redimensionar.
 - neural_live.py: timer único de 100 ms, ThreadPoolExecutor de um trabalhador, no máximo um Future em trânsito. Copia QImage antes de enviar; câmera e widgets ficam na GUI. Enquanto ocupado não decodifica outro frame. Publica somente resultado recente (500 ms desde recepção) e da geração atual; pausa ou alteração de câmera/ROI/foco/formato invalida resultado. Carga bem-sucedida reaproveitada; frame pré-carga descartado. Fechar não cancela cálculo CPU já em andamento. Sem fila de imagens, segundo stream ou fallback.
@@ -31,10 +31,14 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 
 ## Limites e manutenção
 
-A classificação é exclusivamente visual e experimental. OFF não prova energia ou presença; não há aprovação integral, NG terminal, comunicação industrial ou sequência automática. Sem pesos/modelo compatível não classifica. Testes de software não substituem validação física.
+A classificação é exclusivamente visual e experimental. OFF não prova energia ou presença; não há aprovação integral, NG terminal, comunicação industrial ou sequência automática de novas placas. Sem pesos/modelo compatível não classifica. Testes de software não substituem validação física.
 
 Na etapa 6 foram retirados os módulos de máscaras, CHECKS, suporte, receitas, alinhamento, diagnóstico óptico e diálogo manual, com testes exclusivamente associados. Código e documentação anteriores permanecem no histórico do Git, commit a92400b3d5bcaaeb3aa70bdceb1e67356036b54990116ac807c43430b4c91e21. Dados locais não foram migrados, apagados ou regravados. A limpeza não altera pesos, limiar, entrada, comportamento neural ou política de câmera. A extensão para novos especialistas exige autorização.
 
 ## Especialista BT V1 — treino offline
 
-neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com aliases HI preservados. neural_dataset.py recebe spec explícita (default HI), prioriza OFF, mantém todos os NG; scan usa os mesmos hashes V. DisplayExpert é a CNN compartilhada, HiExpert mantém a construção e chaves state_dict da HI V2. neural_training.py centraliza otimização, balanceamento, avaliação e persistência por spec; train_hi.py e train_bt.py são entradas finas. BT usa quatro classes BLUETOOTH/OUTRO_OK/DEFEITO/OFF, checkpoint BtExpertV1 em reports/bt_v1/bt_expert.pt e relatório separado. Falha da meta BT retorna 1, não aprova modelo; treino HI mantém semântica anterior. Não há alterações ao registro ativo, controlador, câmera, painel ou validador HI. BT exclusivamente offline até autorização.
+neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com aliases HI preservados. neural_dataset.py recebe spec explícita (default HI), prioriza OFF, mantém todos os NG; scan usa os mesmos hashes V. DisplayExpert é a CNN compartilhada, HiExpert mantém a construção e chaves state_dict da HI V2. neural_training.py centraliza otimização, balanceamento, avaliação e persistência por spec; train_hi.py e train_bt.py são entradas finas. BT usa quatro classes BLUETOOTH/OUTRO_OK/DEFEITO/OFF, checkpoint BtExpertV1 em reports/bt_v1/bt_expert.pt e relatório separado. Falha da meta BT retorna 1, não aprova modelo; treino HI mantém semântica anterior. Treino compartilhado, integração descrita abaixo; validador HI inalterado.
+
+## Integração BT V1
+
+ExpertPredictor valida spec específica; HiPredictor/BtPredictor preservam arquivos e classes independentes. NeuralSequence pura exige três frames distintos e 200 ms de evidência observada, lacuna <=500 ms. Controlador GUI mantém cache de modelos por CHECK, job único com geração e identidade do especialista. Avanço HI→BT invalida leitura e exige frame novo; carregamento não classifica frame anterior. Perda/pausa/F2 reinicia sequência. Painel reutiliza as quatro barras e troca rótulos do CHECK; OFF no BT indica display apagado, sem reinício ou confirmação. BT confirmada permanece monitorada até reinício explícito ou perda/ajustes. Sem julgamento final. Nenhuma segunda câmera, fila ou inferência simultânea dos dois especialistas.

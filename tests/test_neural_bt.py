@@ -106,3 +106,28 @@ class BTTests(unittest.TestCase):
             model.load_state_dict(checkpoint["state_dict"],strict=True)
             self.assertEqual(tuple(model(torch.zeros(1,1,24,80)).shape),(1,4))
             self.assertEqual(tuple(HiExpert().state_dict()),tuple(model.state_dict()))
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"),"optional PyTorch")
+    def test_bt_predictor_rejects_hi_checkpoint(self):
+        import torch
+        from PyQt6.QtGui import QImage, QColor
+        from odin_display.neural_model import DisplayExpert
+        from odin_display.neural_inference import BtPredictor, HiPredictor
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"bt.pt"
+            model=DisplayExpert()
+            torch.save({"architecture":BT_SPEC.architecture,"classes":BT_SPEC.classes,
+                        "state_dict":model.state_dict(),"input_size":[24,80],
+                        "experimental_only":True},path)
+            image=QImage(80,24,QImage.Format.Format_RGB888)
+            image.fill(QColor(0,0,0))
+            predictor=BtPredictor(path)
+            self.assertEqual(len(predictor.predict(image).scores),4)
+            with self.assertRaisesRegex(ValueError,"HI V2"):
+                HiPredictor(path)
+            path2=Path(d)/"hi.pt"
+            torch.save({"architecture":HI_SPEC.architecture,"classes":HI_SPEC.classes,
+                        "state_dict":model.state_dict(),"input_size":[24,80],
+                        "experimental_only":True},path2)
+            with self.assertRaisesRegex(ValueError,"BT V1"):
+                BtPredictor(path2)

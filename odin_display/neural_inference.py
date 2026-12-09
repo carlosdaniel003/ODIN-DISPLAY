@@ -1,4 +1,4 @@
-"""Experimental HI V2 prediction using native display crops."""
+"""Experimental prediction for independent neural display experts."""
 from dataclasses import dataclass
 from pathlib import Path
 import math
@@ -7,9 +7,11 @@ import time
 import numpy as np
 from PyQt6.QtGui import QImage
 
-from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
+from .neural_contract import HI_SPEC, BT_SPEC, DISPLAY_THRESHOLD
 
-DEFAULT_HI_MODEL = Path(__file__).resolve().parents[1] / "reports" / "hi_v2" / "hi_expert.pt"
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_HI_MODEL = ROOT / HI_SPEC.output_dir / HI_SPEC.model_filename
+DEFAULT_BT_MODEL = ROOT / BT_SPEC.output_dir / BT_SPEC.model_filename
 
 
 def value_plane(image):
@@ -31,38 +33,40 @@ class Prediction:
     elapsed_ms: float
 
 
-def experimental_prediction(scores, elapsed_ms):
+def experimental_prediction(scores, elapsed_ms, *, spec=HI_SPEC):
+    classes = spec.classes
     scores = tuple(float(v) for v in scores)
-    if (len(scores) != len(CLASSES)
+    if (len(scores) != len(classes)
             or any(not math.isfinite(v) or not 0 <= v <= 1 for v in scores)
             or abs(sum(scores)-1) > 1e-4):
         raise ValueError("Saída neural inválida.")
     index = max(range(len(scores)), key=scores.__getitem__)
     # Display threshold only, not a calibrated confidence or verdict.
-    label = CLASSES[index] if scores[index] >= DISPLAY_THRESHOLD else "INCERTO"
+    label = classes[index] if scores[index] >= DISPLAY_THRESHOLD else "INCERTO"
     return Prediction(scores, label, float(elapsed_ms))
 
 
-class HiPredictor:
-    def __init__(self, path=DEFAULT_HI_MODEL):
+class ExpertPredictor:
+    def __init__(self, path, *, spec):
+        self.spec = spec
         path = Path(path)
         if not path.is_file():
             raise ValueError("Modelo não encontrado: " + str(path))
         import torch
-        from .neural_model import HiExpert, tensor
+        from .neural_model import DisplayExpert, tensor
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
         if (not isinstance(checkpoint, dict)
-                or checkpoint.get("architecture") != ARCHITECTURE
-                or tuple(checkpoint.get("classes", ())) != CLASSES
+                or checkpoint.get("architecture") != spec.architecture
+                or tuple(checkpoint.get("classes", ())) != spec.classes
                 or checkpoint.get("experimental_only") is not True):
-            raise ValueError("Checkpoint incompatível com HI V2 (quatro classes). Treine a V2 sem substituir os pesos da V1.")
+            raise ValueError(f"Checkpoint incompatível com {'HI V2' if spec == HI_SPEC else 'BT V1'} ({spec.architecture}): classes {spec.classes}.")
         size = checkpoint.get("input_size")
         if (not isinstance(size, (tuple,list)) or len(size)!=2
                 or any(type(v) is not int or v<16 or v>4096 for v in size)):
             raise ValueError("Dimensões de entrada inválidas no modelo.")
         self.input_size = tuple(size)
         self._torch, self._tensor = torch, tensor
-        self._model = HiExpert()
+        self._model = DisplayExpert(len(spec.classes))
         self._model.load_state_dict(checkpoint["state_dict"], strict=True)
         if any(not torch.isfinite(v).all().item() for v in self._model.state_dict().values()):
             raise ValueError("Pesos neurais inválidos.")
@@ -81,4 +85,14 @@ class HiPredictor:
         values = value_plane(image)
         with self._torch.inference_mode():
             scores = self._model(self._tensor(values).unsqueeze(0)).softmax(1)[0].tolist()
-        return experimental_prediction(scores, (time.perf_counter()-start)*1000)
+        return experimental_prediction(scores, (time.perf_counter()-start)*1000, spec=self.spec)
+
+
+class HiPredictor(ExpertPredictor):
+    def __init__(self, path=DEFAULT_HI_MODEL):
+        super().__init__(path, spec=HI_SPEC)
+
+
+class BtPredictor(ExpertPredictor):
+    def __init__(self, path=DEFAULT_BT_MODEL):
+        super().__init__(path, spec=BT_SPEC)

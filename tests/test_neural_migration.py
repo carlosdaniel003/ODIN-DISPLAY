@@ -49,17 +49,20 @@ class NeuralMigrationTests(unittest.TestCase):
         self.assertEqual(self.settings.value("inspection/legacy"),"preserve")
         self.assertTrue(self.settings.value("fixture/enabled", type=bool))
 
-    def test_only_hi_registered_and_lazy_load(self):
+    def test_hi_and_bt_registered_and_lazy_load(self):
         registry = ExpertRegistry()
-        self.assertEqual(registry.available_checks, ("HI",))
-        self.assertEqual(registry.active_check,"HI")
+        self.assertEqual(registry.available_checks, ("HI","BT"))
+        self.assertEqual(registry.initial_check,"HI")
         predictor=object()
         with patch("odin_display.neural_inference.HiPredictor", return_value=predictor) as factory:
-            self.assertIs(registry.load_active(), predictor)
+            self.assertIs(registry.load("HI"), predictor)
+            factory.assert_called_once_with()
+        with patch("odin_display.neural_inference.BtPredictor", return_value=predictor) as factory:
+            self.assertIs(registry.load("BT"), predictor)
             factory.assert_called_once_with()
         with patch("odin_display.neural_inference.HiPredictor", side_effect=ValueError("missing")):
             with self.assertRaisesRegex(ValueError,"missing"):
-                registry.load_active()
+                registry.load("HI")
 
     def test_native_snapshot_and_missing_frame(self):
         window=self.window
@@ -98,7 +101,7 @@ class NeuralMigrationTests(unittest.TestCase):
                   if isinstance(node,ast.ImportFrom) and node.module}
         self.assertFalse(forbidden & imported)
 
-    def test_main_panel_has_fixed_hi_and_no_fabricated_scores(self):
+    def test_main_panel_starts_with_hi_and_no_fabricated_scores(self):
         panel=self.window.neural_panel
         self.assertEqual(panel.check_label.text(),"HI")
         self.assertIn("NÃO CARREGADO",panel.model_status.text())
@@ -108,7 +111,7 @@ class NeuralMigrationTests(unittest.TestCase):
         self.assertEqual(panel.timing.text(),"Inferência: —")
 
     def test_camera_ready_starts_timer_without_immediate_load(self):
-        with patch.object(self.window.experts,"load_active") as load:
+        with patch.object(self.window.experts,"load") as load:
             self.window._show_frame(660,200,1)
             load.assert_not_called()
         self.assertEqual(self.window.neural_panel.result.text(),"AGUARDANDO FRAME RECENTE")

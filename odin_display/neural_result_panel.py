@@ -2,10 +2,11 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar,
                              QVBoxLayout)
-from .neural_contract import CLASSES
+from .expert_registry import SPECS, MODEL_NAMES
 
 LABELS = {
     "HI": ("HI IDENTIFICADO", "#4ade80"),
+    "BLUETOOTH": ("BLUETOOTH IDENTIFICADO", "#4ade80"),
     "OUTRO_OK": ("AGUARDANDO HI", "#94a3b8"),
     "DEFEITO": ("INDÍCIO DE DEFEITO", "#f87171"),
     "OFF": ("PLACA DESLIGADA", "#67e8f9"),
@@ -38,7 +39,7 @@ class NeuralResultPanel(QFrame):
         self.check_label = QLabel(check)
         self.check_label.setStyleSheet("font-size:34px;font-weight:700;color:#67e8f9")
         self.layout_body.addWidget(self.check_label)
-        self.model_status = QLabel("HI V2 • MODELO NÃO CARREGADO")
+        self.model_status = QLabel(f"{MODEL_NAMES[check]} • MODELO NÃO CARREGADO")
         self.model_status.setWordWrap(True)
         self.model_status.setStyleSheet("color:#94a3b8;font-weight:600")
         self.layout_body.addWidget(self.model_status)
@@ -48,12 +49,16 @@ class NeuralResultPanel(QFrame):
         self.result.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.result.setMinimumHeight(64)
         self.layout_body.addWidget(self.result)
+        self.check = check
+        self.classes = SPECS[check].classes
+        self._class_labels = []
         self.bars = {}
-        for name in CLASSES:
+        for name in self.classes:
             row = QHBoxLayout()
             label = QLabel(name)
             label.setStyleSheet(f"color:{LABELS[name][1]};font-weight:600;font-size:12px")
-            label.setMinimumWidth(88)
+            label.setMinimumWidth(110)
+            self._class_labels.append(label)
             row.addWidget(label)
             bar = QProgressBar()
             bar.setRange(0,10000)
@@ -65,13 +70,32 @@ class NeuralResultPanel(QFrame):
         self.timing.setStyleSheet("color:#94a3b8;font-size:12px")
         self.timing.setWordWrap(True)
         self.layout_body.addWidget(self.timing)
+        self.progress = QLabel("HI PENDENTE | BT PENDENTE")
+        self.progress.setWordWrap(True)
+        self.layout_body.addWidget(self.progress)
         self.layout_body.addStretch()
         note = QLabel("Experimental. Pontuações não calibradas; OFF é aparência visual, "
-                      "não confirmação elétrica. Não aprova/reprova a placa.")
+                      "não confirmação elétrica. Não aprova/reprova a placa. "
+                      "F2 reinicia a sequência para outra placa.")
         note.setWordWrap(True)
         note.setStyleSheet("color:#94a3b8;font-size:12px")
         self.layout_body.addWidget(note)
         self.clear_reading("SEM LEITURA")
+
+    def set_check(self, check, confirmed=()):
+        if check != self.check:
+            old_bars = list(self.bars.values())
+            self.check = check
+            self.classes = SPECS[check].classes
+            self.check_label.setText(check)
+            self.bars = dict(zip(self.classes, old_bars))
+            for name, label in zip(self.classes, self._class_labels):
+                label.setText(name)
+                label.setStyleSheet(f"color:{LABELS[name][1]};font-weight:600;font-size:12px")
+            self.clear_reading("AGUARDANDO FRAME RECENTE")
+        progress = " | ".join(f"{name} {'CONFIRMADO' if name in confirmed else 'PENDENTE'}" for name in SPECS)
+        if self.progress.text() != progress:
+            self.progress.setText(progress)
 
     def set_model_status(self, message):
         self.model_status.setText(message)
@@ -96,10 +120,14 @@ class NeuralResultPanel(QFrame):
 
     def show_prediction(self, token, prediction):
         message, color = LABELS[prediction.label]
-        if len(prediction.scores) != len(CLASSES):
+        if self.check == "BT" and prediction.label == "OFF":
+            message = "DISPLAY APAGADO — AGUARDANDO BT"
+        elif self.check == "BT" and prediction.label == "OUTRO_OK":
+            message = "AGUARDANDO BT"
+        if prediction.label not in (*self.classes, "INCERTO") or len(prediction.scores) != len(self.classes):
             raise ValueError("Número de pontuações incompatível.")
         self._set_result(message, color)
-        for name, score in zip(CLASSES, prediction.scores):
+        for name, score in zip(self.classes, prediction.scores):
             bar = self.bars[name]
             value, display = round(score*10000), f"{score*100:.2f}%"
             if bar.value() != value:

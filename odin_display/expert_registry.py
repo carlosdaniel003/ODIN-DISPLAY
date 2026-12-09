@@ -1,24 +1,23 @@
-"""Explicit registry of neural experts; only HI is available in this migration."""
+"""Explicit fixed-order registry; lazy model loading, no mutable sequence state."""
 from types import MappingProxyType
+from .neural_contract import HI_SPEC, BT_SPEC
 
-
-def _load_hi():
-    # Keep optional PyTorch and model I/O out of camera/application startup.
-    from .neural_inference import HiPredictor
-    return HiPredictor()
+SPECS = MappingProxyType({"HI": HI_SPEC, "BT": BT_SPEC})
+MODEL_NAMES = MappingProxyType({"HI": "HI V2", "BT": "BT V1"})
 
 
 class ExpertRegistry:
-    _loaders = MappingProxyType({"HI": _load_hi})
-
     @property
-    def active_check(self):
-        return "HI"
+    def initial_check(self):
+        return self.available_checks[0]
 
     @property
     def available_checks(self):
-        return tuple(self._loaders)
+        return tuple(SPECS)
 
-    def load_active(self):
-        """Return the active predictor, propagating load errors without fallback."""
-        return self._loaders[self.active_check]()
+    def spec(self, check):
+        return SPECS[check]
+
+    def load(self, check):
+        from .neural_inference import HiPredictor, BtPredictor
+        return {"HI": HiPredictor, "BT": BtPredictor}[check]()

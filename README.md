@@ -1,6 +1,6 @@
 # ODIN DISPLAY
 
-Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. O único CHECK ativo é HI (especialista HI V2). Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
+Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
 
 ## Executar no Windows
 
@@ -21,7 +21,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-neural.txt --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Copie o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
+Copie o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
 
 ## Operação
 
@@ -29,14 +29,15 @@ Copie o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relat�
 - Configurações de câmera: formato anunciado pelo driver, foco e exposição quando suportados. Preferência de foco e formato persistem por dispositivo; exposição é da sessão atual. Foco Windows KS atua apenas no dispositivo selecionado, sem segundo stream; faixa/valor não são inventados. A prévia permite ajustar foco; confirme nitidez fisicamente.
 - Rotação e ROI normalizada persistem por câmera; girar redefine ROI. Selecionar recorte usa imagem inteira, ESC ou botão direito cancela. Imagem inteira redefine recorte. Mantenha o recorte nativo exigido pelo checkpoint (660 × 200 no modelo atual).
 - Tirar foto congela o mesmo frame e salva PNG ORIGINAL (inteiro sem rotação adicional) e RECORTE (orientado, nativo, sem sobreposição). ESC/F11 alterna tela cheia; Sair libera câmera.
-- A HI V2 carrega automaticamente após frame recente, fora da GUI, um trabalhador, timer de 100 ms, até 10 análises/s em condições favoráveis, sem fila. Ajustes de câmera/recorte/foto pausam análise; retoma com frame novo. Resultados com mais de 500 ms desde recepção ou de geração anterior não são publicados. Recorte incompatível, modelo ausente ou falha bloqueiam a classificação sem fallback. O processo pode aguardar tarefa CPU corrente ao sair.
+- A HI V2 inicia automaticamente após frame recente, fora da GUI, um trabalhador, timer de 100 ms, até 10 análises/s em condições favoráveis, sem fila. Ajustes de câmera/recorte/foto pausam análise; retoma com frame novo. Resultados com mais de 500 ms desde recepção ou de geração anterior não são publicados. Recorte incompatível, modelo ausente ou falha bloqueiam a classificação sem fallback. O processo pode aguardar tarefa CPU corrente ao sair.
 
 | Classe | Mensagem |
 | --- | --- |
 | HI | HI IDENTIFICADO |
-| OUTRO_OK | AGUARDANDO HI |
+| BLUETOOTH | BLUETOOTH IDENTIFICADO |
+| OUTRO_OK | AGUARDANDO HI ou BT |
 | DEFEITO | INDÍCIO DE DEFEITO |
-| OFF | PLACA DESLIGADA |
+| OFF | PLACA DESLIGADA (HI) ou DISPLAY APAGADO — AGUARDANDO BT (BT) |
 | INCERTO (score máximo abaixo de 90%) | CLASSIFICAÇÃO INCERTA |
 
 Scores Softmax não são confiança calibrada; OFF é aparência visual, não comprovação elétrica ou de presença. O modelo não aprova/reprova a placa integralmente. Defeitos inéditos e transições podem ser classificados incorretamente. Uso supervisionado experimental.
@@ -81,11 +82,15 @@ Etapas 1–6: isolamento do motor antigo, interface simplificada, HI V2 contínu
 
 ## Treinamento BT V1 (offline)
 
-Reutilize dataset existente, exclusivamente RECORTES PNG; arquivos com sufixo _ORIGINAL são ignorados no comando BT. Classes independentes: 01_OK_BT = BLUETOOTH; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO. A arquitetura CNN e o motor de treinamento são compartilhados, mas pesos, rótulos e checkpoint são separados. HI continua único especialista ativo. Não retreinar HI.
+Reutilize dataset existente, exclusivamente RECORTES PNG; arquivos com sufixo _ORIGINAL são ignorados no comando BT. Classes independentes: 01_OK_BT = BLUETOOTH; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO. A arquitetura CNN e o motor de treinamento são compartilhados, mas pesos, rótulos e checkpoint são separados. Não retreinar HI.
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_bt --audit
 .\.venv\Scripts\python.exe -m odin_display.train_bt --epochs 100 --output reports/bt_v1
 ```
 
-Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT não é carregado na interface nem pelo validador HI. Integração e validação física posterior requerem autorização.
+Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT é carregado somente ao avançar de HI para BT; o validador HI continua exclusivo de HI.
+
+## Sequência neural HI → BT
+
+HI e BT exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, o painel mantém HI e BT confirmados como evidência visual histórica e continua mostrando leituras BT, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de BT bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.

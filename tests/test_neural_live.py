@@ -8,6 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
+from odin_display.expert_registry import ExpertRegistry
+from odin_display.neural_contract import BT_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
 from odin_display.neural_inference import experimental_prediction
 
@@ -52,8 +54,9 @@ class NeuralLiveTests(unittest.TestCase):
         self.image.fill(QColor(0,0,0))
         self.now=10.
         self.snapshot=Mock(return_value=(1,self.image,self.now))
-        self.registry=Mock()
-        self.predictor=self.registry.load_active.return_value
+        self.registry=Mock(wraps=ExpertRegistry())
+        self.registry.available_checks=("HI", "BT")
+        self.predictor=self.registry.load.return_value
         self.predictor.input_size=(200,660)
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
         self.executor=ControlledExecutor()
@@ -86,7 +89,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.executor.finish()
         self.live.sample()
         self.assertEqual(self.predictor.predict.call_count,2)
-        self.registry.load_active.assert_called_once_with()
+        self.registry.load.assert_called_once_with("HI")
 
     def test_busy_does_not_decode_or_enqueue(self):
         self.live.start()
@@ -130,7 +133,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.executor.finish()
         self.live.sample()
         self.assertIn("Frame 4",self.panel.timing.text())
-        self.registry.load_active.assert_called_once()
+        self.registry.load.assert_called_once()
 
     def test_old_result_expires_while_worker_busy(self):
         self.start_and_read()
@@ -159,16 +162,16 @@ class NeuralLiveTests(unittest.TestCase):
         self.executor.finish()
         self.live.sample()
         self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
-        self.registry.load_active.assert_called_once()
+        self.registry.load.assert_called_once()
 
     def test_missing_model_blocks_without_retry_loop(self):
-        self.registry.load_active.side_effect=ValueError("modelo ausente")
+        self.registry.load.side_effect=ValueError("modelo ausente")
         self.live.start()
         self.live.sample()
         self.executor.finish()
         self.live.sample()
         self.live.sample()
-        self.registry.load_active.assert_called_once()
+        self.registry.load.assert_called_once()
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("modelo ausente",self.panel.result.text())
         self.assertIn("INDISPONÍVEL",self.panel.model_status.text())
@@ -188,16 +191,17 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertTrue(self.executor.closed)
 
     def test_real_worker_runs_outside_gui_thread(self):
-        registry=Mock()
+        registry=Mock(wraps=ExpertRegistry())
+        registry.available_checks=("HI", "BT")
         gui=threading.get_ident()
         thread_ids=[]
-        def load():
+        def load(check):
             thread_ids.append(threading.get_ident())
             return self.predictor
         def predict(image):
             thread_ids.append(threading.get_ident())
             return experimental_prediction((.97,.01,.01,.01),5)
-        registry.load_active.side_effect=load
+        registry.load.side_effect=load
         self.predictor.predict.side_effect=predict
         real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now)
         try:
@@ -215,3 +219,94 @@ class NeuralLiveTests(unittest.TestCase):
             self.assertEqual(thread_ids[0],thread_ids[1])
         finally:
             real.close()
+
+    def test_hi_to_bt_only_after_stability_and_fresh_frame(self):
+        bt=Mock(input_size=(200,660))
+        bt.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=BT_SPEC)
+        self.registry.load.side_effect=lambda check: self.predictor if check=="HI" else bt
+        self.start_and_read()
+        for token in (3,4):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.assertEqual(self.live.sequence.confirmed,("HI",))
+        self.assertEqual(self.panel.check_label.text(),"BT")
+        self.assertEqual(self.panel.bars["BLUETOOTH"].format(),"—")
+        self.assertEqual(self.registry.load.call_count,1)
+        self.frame(5)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        bt.predict.assert_not_called()
+        self.assertEqual(self.registry.load.call_args.args,("BT",))
+        for token in (6,7,8):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
+        self.assertEqual(self.panel.result.text(),"BLUETOOTH IDENTIFICADO")
+        self.assertEqual(self.predictor.predict.call_count,3)
+        bt.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=BT_SPEC)
+        self.frame(9)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.assertIn("DISPLAY APAGADO",self.panel.result.text())
+        self.live.start(after_token=9)
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertEqual(self.panel.check_label.text(),"HI")
+        self.assertEqual(self.registry.load.call_count,2)
+
+    def test_missing_bt_blocks_without_hi_fallback(self):
+        def load(check):
+            if check=="BT":
+                raise ValueError("BT ausente")
+            return self.predictor
+        self.registry.load.side_effect=load
+        self.start_and_read()
+        for token in (3,4):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.frame(5)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.assertFalse(self.live.timer.isActive())
+        self.assertIn("BT ausente",self.panel.result.text())
+        self.assertIn("INDISPONÍVEL",self.panel.model_status.text())
+        self.assertEqual(self.predictor.predict.call_count,3)
+        self.assertEqual(self.registry.load.call_count,2)
+
+    def test_loss_during_bt_resets_progress_and_reuses_hi(self):
+        bt=Mock(input_size=(200,660))
+        bt.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=BT_SPEC)
+        self.registry.load.side_effect=lambda check: self.predictor if check=="HI" else bt
+        self.start_and_read()
+        for token in (3,4):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.snapshot.return_value=None
+        self.live.sample()
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertEqual(self.panel.check_label.text(),"HI")
+        self.assertEqual(self.panel.result.text(),"AGUARDANDO FRAME RECENTE")
+        self.frame(5)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+        self.registry.load.assert_called_once_with("HI")

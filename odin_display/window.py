@@ -130,7 +130,7 @@ class MainWindow(QMainWindow):
         camera_panel = QVBoxLayout()
         camera_panel.addWidget(self.camera_heading)
         camera_panel.addWidget(viewport, 1)
-        self.neural_panel = NeuralResultPanel(self.experts.active_check)
+        self.neural_panel = NeuralResultPanel(self.experts.initial_check)
         self.neural_panel.setMinimumWidth(300)
         self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
         workspace = QHBoxLayout()
@@ -165,6 +165,9 @@ class MainWindow(QMainWindow):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(self._toggle_fullscreen)
             self._shortcuts.append(shortcut)
+        restart = QShortcut(QKeySequence("F2"), self)
+        restart.activated.connect(self._resume_neural)
+        self._shortcuts.append(restart)
         QTimer.singleShot(0, self.refresh)
 
     def refresh(self):
