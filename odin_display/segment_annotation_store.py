@@ -1,5 +1,6 @@
 """Versioned local annotation database. No camera, Qt or model dependencies."""
 from contextlib import closing
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -152,3 +153,32 @@ def generate_all(store, progress=lambda done,total:None):
             result["errors"].append({"file":relative,"error":str(exc)})
         progress(i+1,len(paths))
     return result
+
+
+def write_summary(store,result):
+    """Write an immutable batch summary outside the industrial dataset."""
+    stamp=datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+    path=store.db.parent/f"generation_{stamp}.json"
+    with path.open("x",encoding="utf-8") as handle:
+        json.dump({"schema":"odin-segment-generation-v1","dataset":str(store.dataset),
+                   "database":str(store.db),"experimental_only":True,
+                   "independent_validation":False,**result},handle,
+                  ensure_ascii=False,indent=2,allow_nan=False)
+    return path
+
+
+def main():
+    try:
+        store=AnnotationStore(ROOT/"dataset")
+        result=generate_all(store)
+        report=write_summary(store,result)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        print("Relatório:",report)
+        return 1 if result["errors"] or not result["total"] else 0
+    except (OSError,ValueError,sqlite3.Error) as exc:
+        print("ERRO:",exc)
+        return 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
