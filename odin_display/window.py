@@ -1,5 +1,6 @@
 """Full-screen operator interface and composition."""
-from PyQt6.QtCore import QSettings, Qt, QTimer
+from PyQt6.QtCore import QSettings, Qt, QTimer, QProcess
+import sys
 from PyQt6.QtGui import QKeySequence, QShortcut
 from datetime import datetime
 from pathlib import Path
@@ -109,6 +110,9 @@ class MainWindow(QMainWindow):
         for button in self._camera_buttons:
             button.setEnabled(False)
             tools.addWidget(button)
+        self.annotation_button = QPushButton("Treinamento de segmentos")
+        self.annotation_button.clicked.connect(self._open_annotations)
+        tools.addWidget(self.annotation_button)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -177,6 +181,14 @@ class MainWindow(QMainWindow):
         restart.activated.connect(self._resume_neural)
         self._shortcuts.append(restart)
         QTimer.singleShot(0, self.refresh)
+
+    def _open_annotations(self):
+        root = Path(__file__).resolve().parents[1]
+        started, _ = QProcess.startDetached(sys.executable,
+            ["-m", "odin_display.segment_annotation_dialog"], str(root))
+        if not started:
+            QMessageBox.warning(self,"Treinamento de segmentos",
+                                "Não foi possível abrir a interface offline.")
 
     def refresh(self):
         if self._closing:
