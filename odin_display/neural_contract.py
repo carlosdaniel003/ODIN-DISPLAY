@@ -1,4 +1,23 @@
-"""Lightweight shared contract for the HI V2 specialist."""
-CLASSES = ("HI", "OUTRO_OK", "DEFEITO", "OFF")
-ARCHITECTURE = "HiExpertV2"
+"""Immutable contracts for independent four-class display specialists."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ExpertSpec:
+    target_folder: str
+    classes: tuple[str, ...]
+    architecture: str
+    report_schema: str
+    output_dir: str
+    model_filename: str
+
+
+HI_SPEC = ExpertSpec("01_OK_HI", ("HI", "OUTRO_OK", "DEFEITO", "OFF"),
+                     "HiExpertV2", "odin-hi-expert-v2", "reports/hi_v2", "hi_expert.pt")
+BT_SPEC = ExpertSpec("01_OK_BT", ("BLUETOOTH", "OUTRO_OK", "DEFEITO", "OFF"),
+                     "BtExpertV1", "odin-bt-expert-v1", "reports/bt_v1", "bt_expert.pt")
+
+# Existing HI runtime and reports retain their exact contract.
+CLASSES = HI_SPEC.classes
+ARCHITECTURE = HI_SPEC.architecture
 DISPLAY_THRESHOLD = .90

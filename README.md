@@ -78,3 +78,14 @@ Relatório deve ser novo. Código 1 indica meta não atingida, 2 erro. INCERTO e
 ## Histórico da migração
 
 Etapas 1–6: isolamento do motor antigo, interface simplificada, HI V2 contínua, trabalhador neural, ferramentas de validação e limpeza de código legado. A versão anterior à limpeza permanece no commit [a92400b](https://github.com/carlosdaniel003/ODIN-DISPLAY/commit/a92400b3d5bcaaeb3aa70bdceb1e67356036b54990116ac807c43430b4c91e21). Receitas, fotos e calibrações locais não são acessadas ou excluídas pela limpeza. Novos especialistas requerem autorização. Veja [arquitetura](docs/ARCHITECTURE.md) e [regras](AGENTS.md).
+
+## Treinamento BT V1 (offline)
+
+Reutilize dataset existente, exclusivamente RECORTES PNG; arquivos com sufixo _ORIGINAL são ignorados no comando BT. Classes independentes: 01_OK_BT = BLUETOOTH; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO. A arquitetura CNN e o motor de treinamento são compartilhados, mas pesos, rótulos e checkpoint são separados. HI continua único especialista ativo. Não retreinar HI.
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.train_bt --audit
+.\.venv\Scripts\python.exe -m odin_display.train_bt --epochs 100 --output reports/bt_v1
+```
+
+Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% das imagens de cada pasta com classe correta e score máximo >=90%, cinco épocas consecutivas para parada antecipada; limite 100 épocas por padrão. Se não atingir a meta, salva melhor checkpoint e relatório experimental e retorna 1; erro de execução retorna 2. Nunca sobrescrever pesos. Auditar as quatro classes e dimensões; 100% no treino não comprova generalização ou reconhecimento de defeito inédito. BT não é carregado na interface nem pelo validador HI. Integração e validação física posterior requerem autorização.

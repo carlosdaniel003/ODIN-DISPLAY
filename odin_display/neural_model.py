@@ -7,8 +7,8 @@ from torch import nn
 from .neural_contract import CLASSES
 
 
-class HiExpert(nn.Module):
-    def __init__(self):
+class DisplayExpert(nn.Module):
+    def __init__(self, num_classes=len(CLASSES)):
         super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(1,8,5,stride=2,padding=2),nn.ReLU(),
@@ -16,10 +16,16 @@ class HiExpert(nn.Module):
             nn.Conv2d(16,24,3,stride=2,padding=1),nn.ReLU(),
             nn.Conv2d(24,32,3,padding=1),nn.ReLU(),
             nn.AdaptiveAvgPool2d((5,16)))
-        self.classifier = nn.Sequential(nn.Flatten(),nn.Linear(32*5*16,64),nn.ReLU(),nn.Linear(64,len(CLASSES)))
+        self.classifier = nn.Sequential(nn.Flatten(),nn.Linear(32*5*16,64),nn.ReLU(),nn.Linear(64,num_classes))
 
     def forward(self,x):
         return self.classifier(self.features(x))
+
+
+# Preserve the class used by HI V2 without duplicating layers or changing state_dict keys.
+class HiExpert(DisplayExpert):
+    def __init__(self):
+        super().__init__(len(CLASSES))
 
 
 def tensor(values, rng=None):
