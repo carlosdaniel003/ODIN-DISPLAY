@@ -144,3 +144,13 @@ Feche o ODIN antes de auditar para evitar concorrência de CPU. Depois de acresc
 ```
 
 O comando usa as versões ativas do registro, carrega uma rede por vez e avalia todos os recortes PNG rotulados, ignorando _ORIGINAL. Mesma decodificação Qt, contrato e limiar de 90% da inspeção. PRESERVAR = todas as imagens corretas; RETREINAR = classificação incorreta ou incerta; VERIFICAR = problema técnico, pesos ausentes/incompatíveis ou dataset inválido. O relatório JSON registra hash dos pesos, auditoria do dataset, acertos por pasta/classe, matriz de confusão, scores e caminhos dos erros. Retorno 0: todas preservadas; 1: retreinamento indicado; 2: erro técnico (tem prioridade). Não altera fotos, pesos, versões ativas ou relatórios existentes. Sem retreinamento automático. Não comprova desempenho independente ou cobertura de imagens anteriormente removidas do acervo.
+
+## Retreinamento seletivo em lote (offline)
+
+Feche o ODIN. Use o relatório de auditoria gerado após a última atualização do dataset:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.retrain_experts --audit "reports/auditoria_geral/audit_20261209_130852.json" --epochs 100 --report "reports/retreinamento/lote_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+Substitua o caminho de auditoria pelo relatório atual em lotes futuros. O comando confere todos os hashes dos pesos ativos e a identidade dos recortes/rótulos contra a auditoria; se houve mudança ou recomendação VERIFICAR, resolva a causa e audite novamente. Treina somente RETREINAR, um por vez, sobre o acervo inteiro, com seed 42, batch 8, mesma CNN e meta de 100% com score >=90%. Ignora _ORIGINAL. Usa a próxima versão após a maior encontrada em reports/<check>_vN; não sobrescreve nem ativa pesos. Valida os checkpoints gravados com o mesmo preditor da interface e registra resultados, hashes e caminhos no resumo. CANDIDATO_VALIDADO significa aprovação no acervo de treino, não homologação; META_NAO_ATINGIDA ou ERRO não autorizam ativação. Retorno 0: todos preservados ou candidatos validados; 1: meta não atingida; 2: erro técnico. Envie o resumo e os report.json e checkpoints candidatos para revisão antes de ativar. Não altere o dataset durante o lote.
