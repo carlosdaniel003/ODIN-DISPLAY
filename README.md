@@ -221,3 +221,17 @@ Não é necessário revisar manualmente as imagens. Sem --review, o treinamento 
 ```
 
 O treino exige triagem dos candidatos, hashes ativos/manifesto compatíveis e preservação de todas as fotos da regressão anterior. Reserva uma origem por modo (seed 42), exclui variantes que cruzem partições por doador, e não treina nas referências reais reservadas. Para o lote de 390, se todos passarem na triagem, são 227 sintéticos treino, 75 reserva e 88 excluídos por cruzamento; 23 fotos reais treino e 5 reserva (28 avaliadas na regressão). Se a triagem eliminar cobertura de modo ou caso prioritário HI sem I, o comando bloqueia e requer novas referências. Amostragem balanceada por classe e avaliação de todo treino por época; arquitetura, limiar e contrato de checkpoint inalterados. Treina somente especialistas com falhas nos candidatos aceitos, em próxima versão nova; as versões atuais não são modificadas. Avalia quatro conjuntos separados pelo mesmo preditor Qt, sem escolher a melhor época pela reserva. Retorno 0: metas atingidas/preservados, 1: meta não atingida, 2: erro técnico. Nenhuma ativação; enviar resumo para análise. Reserva por hash de foto e doador em lote já gerado, não teste independente por placa/sessão. Validação física inédita indispensável; não iniciar etapa 4 sem autorização.
+
+## Aprendizado por segmentos — etapa 1: interface de anotação
+
+Botão Treinamento de segmentos abre uma janela independente do ODIN ao vivo. Preferir executar com inspeção fechada:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.segment_annotation_dialog
+```
+
+Lista recortes PNG rotulados do dataset real, sem ORIGINAL, em resolução 660×200. Selecione ID e estado e arraste um retângulo na foto; clique numa marca existente para selecionar, use Aplicar estado para manter suas coordenadas. Sugestões do localizador são tracejadas até confirmação. Estados normal aceso, normal apagado, NG faltando, NG extra, observado aceso/apagado sem expectativa conhecida e indeterminado são distintos. Nenhum segmento aceso indica observação sem inferir OFF normal; OFF normal é uma ação explícita separada. Desfazer, navegar, ocultar caixas apagadas e confirmar imagem na sessão. **Protótipo: todas as anotações ficam exclusivamente em memória e serão descartadas ao fechar. Teste a interação; não anote todo o acervo até a etapa de persistência.** Não há treinamento, alterações de dataset, pesos ou julgamento. A próxima etapa exige OK.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_annotation.py" -v
+```
