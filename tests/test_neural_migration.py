@@ -44,8 +44,8 @@ class NeuralMigrationTests(unittest.TestCase):
         texts = [button.text() for button in self.window.findChildren(QPushButton)]
         self.assertNotIn("Configurar CHECKS", texts)
         self.assertNotIn("Configurar suporte", texts)
-        self.assertIn("Teste neural HI", texts)
-        self.assertFalse(self.window.neural_button.isEnabled())
+        self.assertNotIn("Teste neural HI", texts)
+        self.assertFalse(self.window.neural_live.timer.isActive())
         self.assertEqual(self.settings.value("inspection/legacy"),"preserve")
         self.assertTrue(self.settings.value("fixture/enabled", type=bool))
 
@@ -106,12 +106,12 @@ class NeuralMigrationTests(unittest.TestCase):
         self.assertTrue(all(bar.format()=="—" for bar in panel.bars.values()))
         self.assertEqual(panel.timing.text(),"Inferência: —")
 
-    def test_camera_ready_does_not_start_model(self):
+    def test_camera_ready_starts_timer_without_immediate_load(self):
         with patch.object(self.window.experts,"load_active") as load:
             self.window._show_frame(660,200,1)
             load.assert_not_called()
-        self.assertEqual(self.window.neural_panel.result.text(),"ANÁLISE CONTÍNUA PENDENTE")
-        self.assertTrue(self.window.neural_button.isEnabled())
+        self.assertEqual(self.window.neural_panel.result.text(),"AGUARDANDO FRAME RECENTE")
+        self.assertTrue(self.window.neural_live.timer.isActive())
         self.window._show_status("Câmera desconectada")
         self.assertEqual(self.window.neural_panel.result.text(),"AGUARDANDO CÂMERA")
-        self.assertFalse(self.window.neural_button.isEnabled())
+        self.assertFalse(self.window.neural_live.timer.isActive())

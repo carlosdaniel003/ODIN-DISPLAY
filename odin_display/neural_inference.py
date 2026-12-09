@@ -7,7 +7,7 @@ import time
 import numpy as np
 from PyQt6.QtGui import QImage
 
-from .neural_dataset import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
+from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
 
 DEFAULT_HI_MODEL = Path(__file__).resolve().parents[1] / "reports" / "hi_v2" / "hi_expert.pt"
 

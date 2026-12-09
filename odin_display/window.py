@@ -14,6 +14,7 @@ from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .expert_registry import ExpertRegistry
 from .neural_result_panel import NeuralResultPanel
+from .neural_live import NeuralLiveController
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -48,6 +49,7 @@ class MainWindow(QMainWindow):
         self._desktop = desktop_hint()
         self._listed = []
         self._closing = False
+        self._camera_dialog_open = False
         self._profile_id = None
         self._roi_size = None
         self._format = ""
@@ -131,12 +133,6 @@ class MainWindow(QMainWindow):
         self.neural_panel = NeuralResultPanel(self.experts.active_check)
         self.neural_panel.setMinimumWidth(300)
         self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
-        self.neural_button = QPushButton(f"Teste neural {self.experts.active_check}")
-        self.neural_button.setToolTip("Teste manual temporário; análise contínua será ativada na próxima etapa")
-        self.neural_button.clicked.connect(self._open_neural_test)
-        self.neural_button.setEnabled(False)
-        self._camera_buttons += (self.neural_button,)
-        self.neural_panel.layout_body.addWidget(self.neural_button)
         workspace = QHBoxLayout()
         workspace.setSpacing(16)
         workspace.addLayout(camera_panel, 3)
@@ -154,6 +150,8 @@ class MainWindow(QMainWindow):
 
         self.camera = CameraSession(self)
         self.video.camera = self.camera
+        self.neural_live = NeuralLiveController(self.experts, self._neural_snapshot,
+                                                self.neural_panel, self)
         self.camera.frame_changed.connect(self.video.update)
         self.camera.devices_changed.connect(self.refresh)
         self.camera.status_changed.connect(self._show_status)
@@ -176,6 +174,7 @@ class MainWindow(QMainWindow):
         self._listed = candidates(devices)
         active = self.camera.active_id
         if active and not any(d.id == active for d in self._listed):
+            self.neural_live.pause("AGUARDANDO CÂMERA")
             self.camera.close()
             self._timeout.stop()
             active = None
@@ -216,6 +215,7 @@ class MainWindow(QMainWindow):
     def _start(self, device_id):
         if self.camera.active_id == device_id:
             return
+        self.neural_live.pause("AGUARDANDO CÂMERA")
         self._load_profile(device_id)
         self._timeout.start()
         if not self.camera.open(device_id, self._format, self._focus, self._focus_target()):
@@ -225,7 +225,7 @@ class MainWindow(QMainWindow):
         self._cancel_roi()
         for button in self._camera_buttons:
             button.setEnabled(False)
-        self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
+        self.neural_live.pause("AGUARDANDO CÂMERA")
         self.status.setText(message)
         self.placeholder.setText(message)
         self.stack.setCurrentWidget(self.placeholder)
@@ -245,9 +245,9 @@ class MainWindow(QMainWindow):
             button.setEnabled(True)
         if self.video.selecting:
             self.photo_button.setEnabled(False)
-            self.neural_button.setEnabled(False)
-        self.neural_panel.clear_reading(
-            "AJUSTANDO RECORTE" if self.video.selecting else "ANÁLISE CONTÍNUA PENDENTE")
+            self.neural_live.pause("AJUSTANDO RECORTE")
+        elif not self._camera_dialog_open:
+            self.neural_live.start()
         self.stack.setCurrentWidget(self.video)
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -269,6 +269,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._closing = True
+        self.neural_live.close()
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)
@@ -316,6 +317,7 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._save_profile()
         self.video.update()
+        self._resume_neural()
         self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
 
     def _select_roi(self):
@@ -325,8 +327,7 @@ class MainWindow(QMainWindow):
         self.video.begin_selection()
         self.roi_button.setText("Cancelar recorte")
         self.photo_button.setEnabled(False)
-        self.neural_button.setEnabled(False)
-        self.neural_panel.clear_reading("AJUSTANDO RECORTE")
+        self.neural_live.pause("AJUSTANDO RECORTE")
         self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
 
     def _cancel_roi(self):
@@ -335,9 +336,7 @@ class MainWindow(QMainWindow):
             self.roi_button.setText("Selecionar recorte")
             active = bool(self.camera.active_id)
             self.photo_button.setEnabled(active)
-            self.neural_button.setEnabled(active)
-            self.neural_panel.clear_reading(
-                "ANÁLISE CONTÍNUA PENDENTE" if active else "AGUARDANDO CÂMERA")
+            self._resume_neural()
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):
@@ -345,7 +344,8 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._cancel_roi()
         self._save_profile()
-        self.status.setText("Recorte salvo | Exibindo área de julgamento")
+        self._resume_neural()
+        self.status.setText("Recorte salvo | Exibindo área de análise")
 
     def _reset_roi(self):
         self._cancel_roi()
@@ -353,25 +353,39 @@ class MainWindow(QMainWindow):
         self._update_focus_target()
         self._save_profile()
         self.video.update()
+        self._resume_neural()
+
+    def _resume_neural(self):
+        if self._capture_geometry() is not None and not self._camera_dialog_open:
+            self.neural_live.start(after_token=self.camera.frame_id)
+        else:
+            self.neural_live.pause("AGUARDANDO CÂMERA")
 
     def _configure(self):
         if not self.camera.active_id:
             return
         device_id = self.camera.active_id
         pending = []
-        dialog = CameraSettingsDialog(self.camera, pending.append, self._focus,
-                                      self.video.rotation, self.video.roi, self)
-        dialog.exec()
-        if self.camera.active_id != device_id:
-            dialog.deleteLater()
-            return
-        if dialog.changed:
-            self._focus = dialog.focus
-            self._save_profile()
-            self._update_focus_target()
-        dialog.deleteLater()
-        if pending:
-            self._apply_format(pending[-1])
+        self._camera_dialog_open = True
+        self.neural_live.pause("AJUSTANDO CÂMERA")
+        dialog = None
+        try:
+            dialog = CameraSettingsDialog(self.camera, pending.append, self._focus,
+                                          self.video.rotation, self.video.roi, self)
+            dialog.exec()
+            if self.camera.active_id != device_id:
+                return
+            if dialog.changed:
+                self._focus = dialog.focus
+                self._save_profile()
+                self._update_focus_target()
+            if pending:
+                self._apply_format(pending[-1])
+        finally:
+            if dialog is not None:
+                dialog.deleteLater()
+            self._camera_dialog_open = False
+            self._resume_neural()
 
     def _apply_format(self, key):
         device_id = self.camera.active_id
@@ -380,33 +394,11 @@ class MainWindow(QMainWindow):
         self._format = key
         self._roi_size = None
         self._cancel_roi()
+        self.neural_live.pause("AGUARDANDO NOVO FORMATO")
         self.camera.close()
         self._timeout.start()
         if not self.camera.open(device_id, key, self._focus, self._focus_target()):
             self._timeout.stop()
-
-    def _open_neural_test(self):
-        if self.video.selecting or not self.camera.active_id:
-            return
-        try:
-            from .neural_test_dialog import NeuralTestDialog
-            predictor = self.experts.load_active()
-        except Exception as exc:
-            QMessageBox.warning(self, "Teste neural HI", str(exc))
-            return
-        geometry = self._capture_geometry()
-
-        def snapshot():
-            if geometry != self._capture_geometry():
-                return None
-            return self._neural_snapshot()
-
-        dialog = NeuralTestDialog(snapshot, predictor, self)
-        try:
-            dialog.exec()
-        finally:
-            dialog.timer.stop()
-            dialog.deleteLater()
 
     def _take_photo(self):
         if self.video.selecting:
@@ -419,7 +411,13 @@ class MainWindow(QMainWindow):
         cropped = judgment_image(original, self.video.rotation, self.video.roi)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         default = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
-        folder = QFileDialog.getExistingDirectory(self, "Salvar fotografia e original", default)
+        self._camera_dialog_open = True
+        self.neural_live.pause("SALVANDO FOTOGRAFIA")
+        try:
+            folder = QFileDialog.getExistingDirectory(self, "Salvar fotografia e original", default)
+        finally:
+            self._camera_dialog_open = False
+            self._resume_neural()
         if not folder:
             return
         base = Path(folder) / ("ODIN_" + stamp)
@@ -435,7 +433,7 @@ class MainWindow(QMainWindow):
 
     def _capture_geometry(self):
         """Camera-only identity; no calibration or recipe lookup."""
-        if self._closing or not self.camera.active_id or self._roi_size is None or self.video.selecting:
+        if self._closing or self._camera_dialog_open or not self.camera.active_id or self._roi_size is None or self.video.selecting:
             return None
         return (self.camera.active_id, self._roi_size, self.camera.requested_format,
                 self.video.rotation, tuple(self.video.roi))

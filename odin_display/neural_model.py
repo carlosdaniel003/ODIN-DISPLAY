@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .neural_dataset import CLASSES
+from .neural_contract import CLASSES
 
 
 class HiExpert(nn.Module):
