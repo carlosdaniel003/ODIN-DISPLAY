@@ -1,0 +1,78 @@
+"""Offline labelled crop dataset; no image writes or runtime dependency."""
+from collections import Counter
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+CLASSES = ("HI", "OUTRO_OK", "DEFEITO")
+
+
+def label_for(folder):
+    name = folder.upper()
+    if name == "01_OK_HI":
+        return 0
+    if name.startswith("01_OK_"):
+        return 1
+    if name.startswith("02_NG_"):
+        return 2
+    return None
+
+
+@dataclass
+class Sample:
+    path: str
+    folder: str
+    label: int
+    digest: str
+    pixels: np.ndarray
+
+
+def scan(root):
+    root = Path(root)
+    if not root.is_dir():
+        raise ValueError("Dataset inexistente: " + str(root))
+    samples, sizes, seen, duplicates, ignored, empty = [], Counter(), {}, [], [], []
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir():
+            continue
+        label = label_for(folder.name)
+        if label is None:
+            ignored.append(folder.name)
+            continue
+        paths = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower()==".png")
+        if not paths:
+            empty.append(folder.name)
+        for path in paths:
+            raw = path.read_bytes()
+            image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+            relative = path.relative_to(root).as_posix()
+            if image is None or min(image.shape[:2]) < 16:
+                raise ValueError("PNG inválido ou muito pequeno: " + relative)
+            values = image.max(axis=2)
+            digest = sha256(str(values.shape).encode()+values.tobytes()).hexdigest()
+            sizes[f"{values.shape[1]}x{values.shape[0]}"] += 1
+            if digest in seen:
+                previous = seen[digest]
+                if previous.label != label:
+                    raise ValueError("Pixels idênticos com rótulos conflitantes: "+previous.path+" / "+relative)
+                duplicates.append({"file":relative,"same_as":previous.path})
+            sample = Sample(relative,folder.name,label,digest,values)
+            seen.setdefault(digest,sample)
+            samples.append(sample)
+    audit = {"counts_by_folder":dict(Counter(s.folder for s in samples)),
+             "counts_by_class":{name:sum(s.label==i for s in samples) for i,name in enumerate(CLASSES)},
+             "unique_by_class":{name:sum(s.label==i for s in seen.values()) for i,name in enumerate(CLASSES)},
+             "sizes":dict(sizes),"duplicates":duplicates,"ignored_folders":ignored,"empty_folders":empty}
+    return samples,list(seen.values()),audit
+
+
+def validate_training(audit):
+    if len(audit["sizes"]) != 1:
+        raise ValueError("Use exclusivamente RECORTES de uma dimensão/orientação. Confira sizes no audit.")
+    if any(n == 0 for n in audit["unique_by_class"].values()):
+        raise ValueError("As três classes precisam de ao menos uma imagem única.")
+    if audit["empty_folders"]:
+        raise ValueError("Pastas rotuladas vazias: "+", ".join(audit["empty_folders"]))

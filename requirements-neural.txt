@@ -1,0 +1,2 @@
+# Optional offline training only; install CPU build per README.
+torch>=2.5,<3

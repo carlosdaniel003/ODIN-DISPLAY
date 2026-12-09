@@ -98,3 +98,7 @@ Mover uma máscara invalida somente as suas medidas individuais e as medidas des
 ## Diagnóstico óptico combinado V1
 
 `optical_diagnostics.py` contém métricas puras em NumPy/OpenCV sobre ROI nativa, contexto fora das máscaras e reamostragem global com cobertura válida. `optical_probe.py` orquestra a receita somente leitura, modelos/leituras espaciais existentes e atlas V5 (OFF: registro físico). Referência e captura são registradas separadamente ao grid nominal; OFF usa a referência como grid. Sem pose aceita de ambos não há delta registrado; nenhuma pose local ou inferência de estado. Limiar espacial existente ou 180 apenas para métricas; nenhum novo classificador. Não importados pela inspeção. CLI gera JSON local exclusivo, com métricas e limitações; testes sintéticos não substituem validação óptica real.
+
+## Especialista HI experimental offline
+
+neural_dataset.py audita e rotula PNGs nativos; neural_model.py define CNN de três classes e pré-processamento V sem alterar proporção; train_hi.py treina e reporta cada pasta, duplicatas e matriz de confusão do acervo. PyTorch opcional, não importado pela UI. Pesos locais experimentais, sem autorização de produção. Sem dados independentes identificados por placa/sessão, o relatório é somente reaplicação ao treino.

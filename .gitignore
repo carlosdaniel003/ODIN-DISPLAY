@@ -5,3 +5,8 @@ __pycache__/
 .env
 data/
 *.log
+
+/dataset/
+/reports/
+*.pt
+*.pth
