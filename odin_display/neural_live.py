@@ -2,10 +2,10 @@
 from concurrent.futures import ThreadPoolExecutor
 import time
 
-from PyQt6.QtCore import QObject, QTimer
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from .expert_registry import MODEL_NAMES
-from .neural_sequence import NeuralSequence
+from .board_cycle import BoardCycle
 
 SAMPLE_INTERVAL_MS = 100
 MAX_FRAME_AGE = .5
@@ -13,13 +13,15 @@ MAX_FRAME_AGE = .5
 
 class NeuralLiveController(QObject):
     """One worker and at most one job; only the current expert predicts."""
+    frozen_frame_changed = pyqtSignal(object)
     def __init__(self, registry, snapshot, panel, parent=None, *, executor=None,
                  clock=time.monotonic):
         super().__init__(parent)
         self.registry = registry
         self.snapshot = snapshot
         self.panel = panel
-        self.sequence = NeuralSequence(registry.available_checks)
+        self.cycle = BoardCycle(registry.available_checks)
+        self.sequence = self.cycle.sequence
         self._models = {}
         self.last_token = None
         self.min_token = None
@@ -43,19 +45,25 @@ class NeuralLiveController(QObject):
 
     def _clear(self, message):
         self._shown_at = None
-        self.sequence.reset_candidate()
-        self.panel.clear_reading(message)
+        self.cycle.interrupt()
+        if self.cycle.rejected:
+            self.panel.set_event("PLACA REPROVADA — NG\n" + message, "NG")
+        else:
+            self.panel.clear_reading(message)
 
     def _sync_stage(self):
-        self.panel.set_check(self.sequence.current, self.sequence.confirmed)
+        self.panel.set_check(self.sequence.current, self.sequence.confirmed,
+                             rejected=self.cycle.rejected)
         self._status("MODELO CARREGADO" if self.predictor is not None else "MODELO NÃO CARREGADO")
 
     def _reset(self, message, after_token=None):
         self._generation += 1
         self.last_token = None
         self.min_token = after_token
-        self.sequence.reset()
+        self.cycle.reset()
         self._sync_stage()
+        if not self.cycle.rejected:
+            self.panel.set_event("AGUARDANDO HI", "idle")
         self._clear(message)
 
     def start(self, after_token=None):
@@ -77,6 +85,7 @@ class NeuralLiveController(QObject):
         self._executor.shutdown(wait=False, cancel_futures=True)
         self._job = None
         self._models.clear()
+        self.frozen_frame_changed.emit(None)
         self._status("MODELO NÃO CARREGADO")
 
     def _block(self, message, *, loading=False):
@@ -87,7 +96,7 @@ class NeuralLiveController(QObject):
             self._status("MODELO INDISPONÍVEL")
 
     def _finish(self):
-        future, kind, generation, check, token, received = self._job
+        future, kind, generation, check, token, received, frame = self._job
         self._job = None
         current = generation == self._generation and check == self.sequence.current
         try:
@@ -108,17 +117,44 @@ class NeuralLiveController(QObject):
         if self._clock() - received > MAX_FRAME_AGE:
             self._reset("AGUARDANDO FRAME RECENTE", token)
             return
-        self.panel.show_prediction(token, value)
-        self._shown_at = received
-        if self.sequence.observe(token, received, value.label, self.registry.spec(check).classes[0]):
-            if self.sequence.current != check:
+        was_rejected = self.cycle.rejected
+        event = self.cycle.observe(token, received, value.label,
+                                   self.registry.spec(check).classes[0])
+        if was_rejected:
+            if event == "RELEASE":
                 self._generation += 1
                 self.min_token = token
                 self.last_token = None
+                self.frozen_frame_changed.emit(None)
                 self._sync_stage()
-                self._clear(f"{check} CONFIRMADO — AGUARDANDO {self.sequence.current}")
+                self._clear("AGUARDANDO HI")
+                self.panel.set_event("DISPLAY APAGADO — NOVO CICLO", "idle")
             else:
-                self.panel.set_check(check, self.sequence.confirmed)
+                self.panel.set_event("PLACA REPROVADA — NG\n"
+                                     "AGUARDANDO DISPLAY APAGADO (OFF)", "NG")
+            return
+        self.panel.show_prediction(token, value)
+        self._shown_at = received
+        if event == "NG":
+            self._shown_at = None
+            self._generation += 1
+            self.min_token = token
+            self._sync_stage()
+            self.panel.set_event(f"PLACA REPROVADA — NG\nDEFEITO NO CHECK {check}\n"
+                                 "AGUARDANDO DISPLAY APAGADO (OFF)", "NG")
+            self.frozen_frame_changed.emit(frame)
+        elif event in ("ADVANCE", "OK"):
+            self._generation += 1
+            self.min_token = token
+            self.last_token = None
+            self._sync_stage()
+            if event == "OK":
+                self._clear("AGUARDANDO HI")
+                self.panel.set_event("PLACA APROVADA — OK\n5/5 CHECKS APROVADOS • AGUARDANDO HI", "OK")
+            else:
+                message = f"{check} CONFIRMADO — AGUARDANDO {self.sequence.current}"
+                self._clear(message)
+                self.panel.set_event(f"CHECK {check} APROVADO\nPRÓXIMO: {self.sequence.current}", "OK")
 
     def sample(self):
         if not self.timer.isActive() or self._closed:
@@ -134,7 +170,9 @@ class NeuralLiveController(QObject):
                     return
             current = self.snapshot()
             if current is None:
-                if self.sequence.confirmed:
+                if self.cycle.rejected:
+                    self._clear("SEM FRAME RECENTE — NG MANTIDO")
+                elif self.sequence.confirmed:
                     self._reset("AGUARDANDO FRAME RECENTE", self.last_token)
                 else:
                     self._clear("AGUARDANDO FRAME RECENTE")
@@ -152,7 +190,7 @@ class NeuralLiveController(QObject):
             if predictor is None:
                 self._status("CARREGANDO MODELO")
                 self._job = (self._executor.submit(self.registry.load, check),
-                             "load", self._generation, check, token, received)
+                             "load", self._generation, check, token, received, None)
                 return
             self.last_token = token
             h, w = predictor.input_size
@@ -161,7 +199,8 @@ class NeuralLiveController(QObject):
                     f"RECORTE INCOMPATÍVEL: {image.width()} × {image.height()}. "
                     f"Modelo exige {w} × {h}.")
                 return
-            self._job = (self._executor.submit(predictor.predict, image.copy()),
-                         "predict", self._generation, check, token, received)
+            frame = image.copy()
+            self._job = (self._executor.submit(predictor.predict, frame),
+                         "predict", self._generation, check, token, received, frame)
         except Exception as exc:
             self._block(str(exc))

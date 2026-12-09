@@ -152,6 +152,7 @@ class MainWindow(QMainWindow):
         self.video.camera = self.camera
         self.neural_live = NeuralLiveController(self.experts, self._neural_snapshot,
                                                 self.neural_panel, self)
+        self.neural_live.frozen_frame_changed.connect(self._set_frozen_frame)
         self.camera.frame_changed.connect(self.video.update)
         self.camera.devices_changed.connect(self.refresh)
         self.camera.status_changed.connect(self._show_status)
@@ -205,8 +206,20 @@ class MainWindow(QMainWindow):
         else:
             self._show_status("Aguardando câmera USB externa. Conecte o dispositivo.")
 
+    def _set_frozen_frame(self, image):
+        self.video.set_frozen_frame(image)
+        frozen = self.video.is_frozen
+        self.camera_heading.setText("IMAGEM CONGELADA — NG" if frozen else "CÂMERA AO VIVO")
+        for button in self._camera_buttons:
+            button.setEnabled(not frozen and bool(self.camera.active_id))
+        self._selection_changed()
+        if frozen:
+            self.stack.setCurrentWidget(self.video)
+
     def _selection_changed(self):
-        self.open_button.setEnabled(bool(self.combo.currentData()))
+        device_id = self.combo.currentData()
+        self.open_button.setEnabled(bool(device_id) and
+            (not self.video.is_frozen or device_id == self._profile_id))
 
     def _open_selected(self):
         device_id = self.combo.currentData()
@@ -216,6 +229,8 @@ class MainWindow(QMainWindow):
         self._start(device_id)
 
     def _start(self, device_id):
+        if self.video.is_frozen and device_id != self._profile_id:
+            return
         if self.camera.active_id == device_id:
             return
         self.neural_live.pause("AGUARDANDO CÂMERA")
@@ -231,7 +246,7 @@ class MainWindow(QMainWindow):
         self.neural_live.pause("AGUARDANDO CÂMERA")
         self.status.setText(message)
         self.placeholder.setText(message)
-        self.stack.setCurrentWidget(self.placeholder)
+        self.stack.setCurrentWidget(self.video if self.video.is_frozen else self.placeholder)
         self.details.setText("ESC / F11 — tela cheia")
         if not self.camera.active_id:
             self._timeout.stop()
@@ -245,7 +260,7 @@ class MainWindow(QMainWindow):
         self._format = self.camera.requested_format
         self._save_profile()
         for button in self._camera_buttons:
-            button.setEnabled(True)
+            button.setEnabled(not self.video.is_frozen)
         if self.video.selecting:
             self.photo_button.setEnabled(False)
             self.neural_live.pause("AJUSTANDO RECORTE")
@@ -314,6 +329,8 @@ class MainWindow(QMainWindow):
             self.details.setText(f"{width} × {height}  |  {self.camera.focus_description}  |  ESC / F11")
 
     def _rotate(self, degrees):
+        if self.video.is_frozen:
+            return
         self._cancel_roi()
         self.video.rotation = (self.video.rotation + degrees) % 360
         self.video.roi = FULL_ROI
@@ -324,6 +341,8 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
 
     def _select_roi(self):
+        if self.video.is_frozen:
+            return
         if self.video.selecting:
             self._cancel_roi()
             return
@@ -351,6 +370,8 @@ class MainWindow(QMainWindow):
         self.status.setText("Recorte salvo | Exibindo área de análise")
 
     def _reset_roi(self):
+        if self.video.is_frozen:
+            return
         self._cancel_roi()
         self.video.roi = FULL_ROI
         self._update_focus_target()
@@ -365,7 +386,7 @@ class MainWindow(QMainWindow):
             self.neural_live.pause("AGUARDANDO CÂMERA")
 
     def _configure(self):
-        if not self.camera.active_id:
+        if self.video.is_frozen or not self.camera.active_id:
             return
         device_id = self.camera.active_id
         pending = []
@@ -404,7 +425,7 @@ class MainWindow(QMainWindow):
             self._timeout.stop()
 
     def _take_photo(self):
-        if self.video.selecting:
+        if self.video.selecting or self.video.is_frozen:
             return
         original = self.camera.latest_image(max_age=1.0)
         if original is None:

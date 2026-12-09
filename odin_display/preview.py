@@ -13,6 +13,7 @@ class LivePreview(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.camera = None
+        self._frozen_frame = None
         self.rotation = 0
         self.roi = FULL_ROI
         self.selecting = False
@@ -21,7 +22,18 @@ class LivePreview(QWidget):
         self._size = None
         self.setMinimumSize(100, 100)
 
+    @property
+    def is_frozen(self):
+        return self._frozen_frame is not None
+
+    def set_frozen_frame(self, image):
+        # The image is already the native, oriented crop used for inference.
+        self._frozen_frame = image
+        self.update()
+
     def begin_selection(self):
+        if self.is_frozen:
+            return
         self.selecting = True
         self._start = self._end = None
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -38,6 +50,12 @@ class LivePreview(QWidget):
         painter.fillRect(self.rect(), QColor("#020617"))
         self._fitted = QRectF()
         self._size = None
+        if self.is_frozen:
+            image = self._frozen_frame
+            fitted = fit_rect(image.size(), QRectF(self.rect()))
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(fitted, image, QRectF(image.rect()))
+            return
         image = self.camera.latest_image() if self.camera else None
         if image is None:
             return

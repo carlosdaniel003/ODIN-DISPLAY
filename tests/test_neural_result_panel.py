@@ -38,3 +38,19 @@ class NeuralResultPanelTests(unittest.TestCase):
             self.assertEqual(panel.timing.text(),"Inferência: —")
         finally:
             panel.close()
+
+    def test_visual_cards_and_persistent_event(self):
+        panel=NeuralResultPanel()
+        try:
+            panel.set_check("BT",("HI",))
+            self.assertEqual(panel.check_cards["HI"].text(),"HI\nAPROVADO")
+            self.assertEqual(panel.check_cards["BT"].text(),"BT\nATUAL")
+            self.assertEqual(panel.check_cards["USB"].text(),"USB\nPENDENTE")
+            panel.set_event("CHECK HI APROVADO", "OK")
+            panel.clear_reading("AGUARDANDO FRAME")
+            self.assertEqual(panel.event.text(),"CHECK HI APROVADO")
+            panel.set_check("BT",("HI",),rejected=True)
+            self.assertEqual(panel.check_cards["BT"].text(),"BT\nREPROVADO")
+            self.assertEqual(panel.progress.text(),"1/5 CHECKS APROVADOS")
+        finally:
+            panel.close()

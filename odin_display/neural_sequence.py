@@ -5,10 +5,11 @@ MAX_GAP = .5
 
 
 class NeuralSequence:
-    def __init__(self, checks):
+    def __init__(self, checks, *, confirm_seconds=CONFIRM_SECONDS):
         self.checks = tuple(checks)
         if not self.checks or len(set(self.checks)) != len(self.checks):
             raise ValueError("Sequência de CHECKS inválida.")
+        self.confirm_seconds = confirm_seconds
         self.reset()
 
     @property
@@ -42,7 +43,7 @@ class NeuralSequence:
             self.first = received
         self.count += 1
         self.last, self.token = received, token
-        if self.count >= CONFIRM_FRAMES and received-self.first >= CONFIRM_SECONDS-1e-9:
+        if self.count >= CONFIRM_FRAMES and received-self.first >= self.confirm_seconds-1e-9:
             self.index += 1
             self.reset_candidate()
             return True

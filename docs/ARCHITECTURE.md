@@ -12,12 +12,12 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 - camera.py: único proprietário de QCamera, QMediaCaptureSession e QVideoSink; mantém último QVideoFrame, ID monotônico e timestamp de recepção. Emissor antigo rejeitado, fechamento libera câmera.
 - camera_settings.py, focus_policy.py, windows_focus.py: ajustes do dispositivo, preferência de foco e backend Windows KS pontual; sem nova captura. Formato e foco por dispositivo; exposição de sessão. Driver limita recursos; validar fisicamente.
 - view_geometry.py: rotação, letterbox, seleção ROI e judgment_image nativo compartilhado pela captura e inferência.
-- preview.py: pintura coalescida da última imagem, sem desenho de máscaras, congelamento de julgamento ou inferência no paintEvent.
+- preview.py: pintura coalescida da última imagem, sem máscaras ou inferência no paintEvent; exibe recorte congelado quando NG, independente da captura.
 
 ### Neural
 
 - neural_contract.py: contratos HI V2, BT V1, USB (arquitetura UsbExpertV1, pesos V2), FM V1 e AUX V1, cada um com quatro classes, limiar de exibição comum de 90%.
-- expert_registry.py: HI, BT, USB, FM e AUX registrados em ordem fixa; carregamento tardio. neural_sequence.py: confirmação visual temporal e progresso, sem veredito.
+- expert_registry.py: HI, BT, USB, FM e AUX registrados em ordem fixa; carregamento tardio. neural_sequence.py: confirmação visual temporal. board_cycle.py: política pura de avanço, OK e NG travado até OFF estável.
 - neural_model.py: CNN compartilhada com treino, quatro convoluções, pooling adaptativo e saída de quatro classes. V=max(RGB)/255.
 - neural_inference.py: checkpoint local experimental, weights_only, CPU, validação de arquitetura/classes/tamanho/pesos finitos; eval/inference_mode, sem redimensionar.
 - neural_live.py: timer único de 100 ms, ThreadPoolExecutor de um trabalhador, no máximo um Future em trânsito. Copia QImage antes de enviar; câmera e widgets ficam na GUI. Enquanto ocupado não decodifica outro frame. Publica somente resultado recente (500 ms desde recepção) e da geração atual; pausa ou alteração de câmera/ROI/foco/formato invalida resultado. Carga bem-sucedida reaproveitada; frame pré-carga descartado. Fechar não cancela cálculo CPU já em andamento. Sem fila de imagens, segundo stream ou fallback.
@@ -31,7 +31,7 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 
 ## Limites e manutenção
 
-A classificação é exclusivamente visual e experimental. OFF não prova energia ou presença; não há aprovação integral, NG terminal, comunicação industrial ou sequência automática de novas placas. Sem pesos/modelo compatível não classifica. Testes de software não substituem validação física.
+A classificação é exclusivamente visual e experimental. OFF não prova energia ou presença; há julgamento OK/NG visual da sequência e retorno a HI, sem aprovação funcional integral, comunicação industrial ou comprovação de troca de placa. Sem pesos/modelo compatível não classifica. Testes de software não substituem validação física.
 
 Na etapa 6 foram retirados os módulos de máscaras, CHECKS, suporte, receitas, alinhamento, diagnóstico óptico e diálogo manual, com testes exclusivamente associados. Código e documentação anteriores permanecem no histórico do Git, commit a92400b3d5bcaaeb3aa70bdceb1e67356036b54990116ac807c43430b4c91e21. Dados locais não foram migrados, apagados ou regravados. A limpeza não altera pesos, limiar, entrada, comportamento neural ou política de câmera. A extensão para novos especialistas exige autorização.
 
@@ -41,7 +41,7 @@ neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com alias
 
 ## Integração BT V1
 
-ExpertPredictor valida spec específica; HiPredictor/BtPredictor/UsbPredictor/FmPredictor/AuxPredictor preservam arquivos e classes independentes. NeuralSequence pura exige três frames distintos e 200 ms de evidência observada, lacuna <=500 ms. Controlador GUI mantém cache de modelos por CHECK, job único com geração e identidade do especialista. Avanço HI→BT→USB→FM→AUX invalida leitura e exige frame novo; carregamento não classifica frame anterior. Perda/pausa/F2 reinicia sequência. Painel reutiliza as quatro barras e troca rótulos do CHECK; OFF no BT indica display apagado, sem reinício ou confirmação. Após FM confirmado, AUX é o especialista ativo; AUX confirmada permanece monitorada até reinício explícito ou perda/ajustes. Sem julgamento final. Nenhuma segunda câmera, fila ou inferência simultânea dos especialistas.
+ExpertPredictor valida spec específica; HiPredictor/BtPredictor/UsbPredictor/FmPredictor/AuxPredictor preservam arquivos e classes independentes. NeuralSequence pura exige três frames distintos e 200 ms de evidência observada, lacuna <=500 ms. Controlador GUI mantém cache de modelos por CHECK, job único com geração e identidade do especialista. Avanço HI→BT→USB→FM→AUX invalida leitura e exige frame novo; carregamento não classifica frame anterior. Perda/pausa/F2 reinicia sequência. Painel reutiliza as quatro barras e troca rótulos do CHECK; OFF no BT indica display apagado, sem reinício ou confirmação. Após FM confirmado, AUX é o especialista ativo; AUX confirmada emite OK visual e retorna a HI. DEFEITO válido trava NG até OFF estável. Nenhuma segunda câmera, fila ou inferência simultânea dos especialistas.
 
 ## Especialista USB — treino offline e ativação V2
 
@@ -53,4 +53,8 @@ FM_SPEC em neural_contract.py define alvo 01_OK_FM, classes FM/OUTRO_OK/DEFEITO/
 
 ## Especialista AUX V1 — treino offline e integração
 
-AUX_SPEC em neural_contract.py define alvo 01_OK_AUX, classes AUX/OUTRO_OK/DEFEITO/OFF, arquitetura AuxExpertV1, schema odin-aux-expert-v1 e saída reports/aux_v1/aux_expert.pt. train_aux.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. AuxPredictor usa o carregador comum e contrato AUX; registro inclui AUX após FM. Painel reutiliza quatro barras e progresso; controlador, câmera e pesos HI/BT/USB/FM inalterados. Confirmações são evidência histórica, não veredito. Validação física e independente pendente, especialmente defeitos AUX.
+AUX_SPEC em neural_contract.py define alvo 01_OK_AUX, classes AUX/OUTRO_OK/DEFEITO/OFF, arquitetura AuxExpertV1, schema odin-aux-expert-v1 e saída reports/aux_v1/aux_expert.pt. train_aux.py é entrada fina para neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza CNN e carregador existentes. AuxPredictor usa o carregador comum e contrato AUX; registro inclui AUX após FM. Painel reutiliza quatro barras e progresso; controlador, câmera e pesos HI/BT/USB/FM inalterados. Confirmações alimentam o julgamento visual da sequência, não homologação. Validação física e independente pendente, especialmente defeitos AUX.
+
+## Política de ciclo visual
+
+BoardCycle reutiliza NeuralSequence e uma segunda instância para evidência temporal de OFF (>=1s). NG imediato ao DEFEITO válido, mantém CHECK e progresso; no estado NG o mesmo especialista só contribui para liberar OFF. F2, pausa, falha e ausência de frame invalidam candidatos, não o NG. OK após cinco confirmações reinicia sequência a HI e preserva banner até novo avanço/NG ou reset. NeuralLiveController mantém a cópia exata do frame em trânsito até a conclusão; sinal Qt frozen_frame_changed entrega o recorte NG a MainWindow/LivePreview, sem bloquear CameraSession ou trocar fonte de _neural_snapshot. A UI exibe cartões e banner separados das pontuações; durante NG os scores são evidência congelada, não leituras do monitor OFF. Sem segundo worker, fila de imagens, gravação automática ou alterações de pesos.

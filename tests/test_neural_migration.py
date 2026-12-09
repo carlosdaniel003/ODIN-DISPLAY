@@ -132,3 +132,29 @@ class NeuralMigrationTests(unittest.TestCase):
     def test_no_legacy_preview_review_state(self):
         self.assertFalse(hasattr(self.window.video, "set_review_frame"))
         self.assertFalse(hasattr(self.window.video, "_review_frame"))
+
+    def test_frozen_preview_is_separate_from_live_snapshot(self):
+        window=self.window
+        evidence=QImage(660,200,QImage.Format.Format_RGB888)
+        evidence.fill(QColor(123,45,67))
+        live=QImage(660,200,QImage.Format.Format_RGB888)
+        live.fill(QColor(0,0,0))
+        camera=Mock(active_id="usb",frame_id=7,requested_format="format",frame_received_at=12.5)
+        camera.latest_image.return_value=live
+        window.camera=camera
+        try:
+            window._roi_size=(660,200)
+            window._set_frozen_frame(evidence)
+            self.assertTrue(window.video.is_frozen)
+            self.assertEqual(window.camera_heading.text(),"IMAGEM CONGELADA — NG")
+            self.assertTrue(all(not button.isEnabled() for button in window._camera_buttons))
+            self.assertEqual(window._neural_snapshot()[1],live)
+            self.assertEqual(window.video._frozen_frame,evidence)
+            window._show_status("Câmera desconectada")
+            self.assertIs(window.stack.currentWidget(),window.video)
+            self.assertTrue(window.video.is_frozen)
+            window._set_frozen_frame(None)
+            self.assertFalse(window.video.is_frozen)
+            self.assertEqual(window.camera_heading.text(),"CÂMERA AO VIVO")
+        finally:
+            window.camera=window.video.camera

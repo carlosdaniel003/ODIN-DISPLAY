@@ -294,7 +294,6 @@ class NeuralLiveTests(unittest.TestCase):
         # Other valid mode, defect, OFF and uncertain do not confirm FM.
         for token,scores,message in (
             (15,(.01,.97,.01,.01),"AGUARDANDO FM"),
-            (16,(.01,.01,.97,.01),"INDÍCIO DE DEFEITO"),
             (17,(.01,.01,.01,.97),"DISPLAY APAGADO — AGUARDANDO FM"),
             (18,(.4,.3,.2,.1),"CLASSIFICAÇÃO INCERTA")):
             self.now+=.11
@@ -316,7 +315,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.current,"AUX")
         self.assertEqual(self.panel.result.text(),"FM CONFIRMADO — AGUARDANDO AUX")
         self.assertEqual(self.panel.bars["AUX"].format(),"—")
-        self.assertEqual(fm.predict.call_count,7)
+        self.assertEqual(fm.predict.call_count,6)
         self.assertEqual(usb.predict.call_count,3)
         self.assertEqual(self.registry.load.call_count,4)
 
@@ -334,7 +333,6 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.registry.load.call_args.args,("AUX",))
         for token,scores,message in (
             (23,(.01,.97,.01,.01),"AGUARDANDO AUX"),
-            (24,(.01,.01,.97,.01),"INDÍCIO DE DEFEITO"),
             (25,(.01,.01,.01,.97),"DISPLAY APAGADO — AGUARDANDO AUX"),
             (26,(.4,.3,.2,.1),"CLASSIFICAÇÃO INCERTA")):
             self.now+=.11
@@ -354,21 +352,109 @@ class NeuralLiveTests(unittest.TestCase):
             self.live.sample()
             if token<29:
                 self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
-        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM","AUX"))
-        self.assertEqual(self.panel.result.text(),"AUX IDENTIFICADO")
-        self.assertEqual(self.panel.progress.text(),"HI CONFIRMADO | BT CONFIRMADO | USB CONFIRMADO | FM CONFIRMADO | AUX CONFIRMADO")
-        self.assertEqual(aux.predict.call_count,7)
-        self.assertEqual(fm.predict.call_count,7)
+        self.assertEqual(self.live.cycle.verdict,"OK")
+        self.assertEqual(self.live.sequence.current,"HI")
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertEqual(self.panel.check_label.text(),"HI")
+        self.assertEqual(self.panel.result.text(),"AGUARDANDO HI")
+        self.assertIn("PLACA APROVADA — OK",self.panel.event.text())
+        self.assertIn("5/5 CHECKS APROVADOS",self.panel.event.text())
+        self.assertEqual(aux.predict.call_count,6)
+        self.assertEqual(fm.predict.call_count,6)
+        self.assertEqual(self.registry.load.call_count,5)
+        # New frame goes to cached HI, never to AUX. OK event remains until
+        # the next CHECK is confirmed (or an actual new NG).
         self.frame(30)
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(aux.predict.call_count,8)
-        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM","AUX"))
+        self.assertEqual(aux.predict.call_count,6)
+        self.assertEqual(self.predictor.predict.call_count,4)
+        self.assertEqual(self.live.cycle.verdict,"OK")
+        self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nATUAL")
+        self.assertEqual(self.panel.check_cards["AUX"].text(),"AUX\nPENDENTE")
         self.live.start(after_token=30)
         self.assertEqual(self.live.sequence.confirmed,())
         self.assertEqual(self.panel.check_label.text(),"HI")
         self.assertEqual(self.registry.load.call_count,5)
+
+    def test_ng_freezes_exact_frame_and_releases_only_after_stable_off(self):
+        bt=Mock(input_size=(200,660))
+        usb=Mock(input_size=(200,660))
+        fm=Mock(input_size=(200,660))
+        self.advance_to_aux(bt,usb,fm,None)
+        # Supply the AUX predictor only when the stage is reached.
+        aux=Mock(input_size=(200,660))
+        self.registry.load.side_effect=lambda check: aux
+        self.frame(22)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        frozen=[]
+        self.live.frozen_frame_changed.connect(frozen.append)
+        defect=self.image.copy()
+        defect.fill(QColor(123,45,67))
+        aux.predict.return_value=experimental_prediction((.01,.01,.97,.01),5,spec=AUX_SPEC)
+        self.frame(23,defect)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(len(frozen),1)
+        self.assertEqual(frozen[0],defect)
+        self.assertIn("PLACA REPROVADA — NG",self.panel.event.text())
+        self.assertEqual(self.panel.check_cards["AUX"].text(),"AUX\nREPROVADO")
+        self.assertEqual(self.panel.bars["DEFEITO"].format(),"97.00%")
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
+        # Frame loss and manual reset must not release a rejection.
+        self.snapshot.return_value=None
+        self.live.sample()
+        self.live.pause("AGUARDANDO CÂMERA")
+        self.live.start(after_token=23)
+        self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(len(frozen),1)
+        # A short OFF flash followed by a normal display cannot release NG.
+        for token,label in ((24,"OFF"),(25,"OFF"),(26,"AUX")):
+            self.now+=.11
+            scores=(.01,.01,.01,.97) if label=="OFF" else (.97,.01,.01,.01)
+            aux.predict.return_value=experimental_prediction(scores,5,spec=AUX_SPEC)
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(len(frozen),1)
+        self.assertEqual(self.panel.bars["DEFEITO"].format(),"97.00%")
+        aux.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=AUX_SPEC)
+        for token in range(27,33):
+            self.now+=.2
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<32:
+                self.assertTrue(self.live.cycle.rejected)
+        self.assertFalse(self.live.cycle.rejected)
+        self.assertEqual(frozen,[defect,None])
+        self.assertEqual(self.live.sequence.current,"HI")
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertEqual(self.panel.result.text(),"AGUARDANDO HI")
+        self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nATUAL")
+        self.assertEqual(self.registry.load.call_count,5)
+
+    def test_defect_in_hi_rejects_immediately(self):
+        self.start_and_read()
+        self.predictor.predict.return_value=experimental_prediction((.01,.01,.97,.01),5)
+        frozen=[]
+        self.live.frozen_frame_changed.connect(frozen.append)
+        self.frame(3)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nREPROVADO")
+        self.assertEqual(len(frozen),1)
+        self.assertEqual(self.registry.load.call_count,1)
 
     def test_missing_aux_blocks_without_fallback(self):
         bt=Mock(input_size=(200,660))
@@ -385,7 +471,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("AUX ausente",self.panel.result.text())
         self.assertIn("AUX V1",self.panel.model_status.text())
-        self.assertEqual(fm.predict.call_count,7)
+        self.assertEqual(fm.predict.call_count,6)
 
     def test_missing_fm_blocks_without_fallback(self):
         bt=Mock(input_size=(200,660))

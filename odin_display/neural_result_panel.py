@@ -1,6 +1,6 @@
 """Presentation only: never acquires a camera, loads a model or runs inference."""
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar,
+from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                              QVBoxLayout)
 from .expert_registry import SPECS, MODEL_NAMES
 
@@ -35,6 +35,24 @@ class NeuralResultPanel(QFrame):
         self.layout_body = QVBoxLayout(self)
         self.layout_body.setContentsMargins(18,16,18,16)
         self.layout_body.setSpacing(12)
+
+        self.event = QLabel()
+        self.event.setWordWrap(True)
+        self.event.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.event.setMinimumHeight(52)
+        self.layout_body.addWidget(self.event)
+        self.set_event("AGUARDANDO HI", "idle")
+
+        checks = QGridLayout()
+        checks.setSpacing(6)
+        self.check_cards = {}
+        for i, name in enumerate(SPECS):
+            card = QLabel()
+            card.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            card.setWordWrap(True)
+            checks.addWidget(card, i//3, i%3)
+            self.check_cards[name] = card
+        self.layout_body.addLayout(checks)
 
         title = QLabel("CHECK ATUAL")
         title.setStyleSheet("color:#94a3b8;font-size:12px;font-weight:600")
@@ -73,19 +91,20 @@ class NeuralResultPanel(QFrame):
         self.timing.setStyleSheet("color:#94a3b8;font-size:12px")
         self.timing.setWordWrap(True)
         self.layout_body.addWidget(self.timing)
-        self.progress = QLabel(" | ".join(f"{name} PENDENTE" for name in SPECS))
+        self.progress = QLabel()
         self.progress.setWordWrap(True)
         self.layout_body.addWidget(self.progress)
         self.layout_body.addStretch()
         note = QLabel("Experimental. Pontuações não calibradas; OFF é aparência visual, "
-                      "não confirmação elétrica. Não aprova/reprova a placa. "
-                      "F2 reinicia a sequência para outra placa.")
+                      "não confirmação elétrica. OK/NG visual experimental. "
+                      "F2 reinicia; NG aguarda OFF.")
         note.setWordWrap(True)
         note.setStyleSheet("color:#94a3b8;font-size:12px")
         self.layout_body.addWidget(note)
+        self.set_check(check)
         self.clear_reading("SEM LEITURA")
 
-    def set_check(self, check, confirmed=()):
+    def set_check(self, check, confirmed=(), *, rejected=False):
         if check != self.check:
             old_bars = list(self.bars.values())
             self.check = check
@@ -96,9 +115,36 @@ class NeuralResultPanel(QFrame):
                 label.setText(name)
                 label.setStyleSheet(f"color:{LABELS[name][1]};font-weight:600;font-size:12px")
             self.clear_reading("AGUARDANDO FRAME RECENTE")
-        progress = " | ".join(f"{name} {'CONFIRMADO' if name in confirmed else 'PENDENTE'}" for name in SPECS)
+        for name, card in self.check_cards.items():
+            if name == check and rejected:
+                state, color, background = "REPROVADO", "#fca5a5", "#401b24"
+            elif name in confirmed:
+                state, color, background = "APROVADO", "#4ade80", "#123527"
+            elif name == check:
+                state, color, background = "ATUAL", "#67e8f9", "#123247"
+            else:
+                state, color, background = "PENDENTE", "#94a3b8", "#17263a"
+            text = f"{name}\n{state}"
+            style = (f"color:{color};background:{background};border:1px solid {color};"
+                     "border-radius:6px;padding:6px;font-size:12px;font-weight:700")
+            if card.text() != text:
+                card.setText(text)
+            if card.styleSheet() != style:
+                card.setStyleSheet(style)
+        progress = f"{len(confirmed)}/{len(SPECS)} CHECKS APROVADOS"
         if self.progress.text() != progress:
             self.progress.setText(progress)
+
+    def set_event(self, message, state):
+        color, background = {"OK":("#4ade80","#123527"),
+                             "NG":("#fca5a5","#401b24"),
+                             "idle":("#67e8f9","#123247")}[state]
+        style = (f"color:{color};background:{background};border:2px solid {color};"
+                 "border-radius:8px;padding:8px;font-size:17px;font-weight:700")
+        if self.event.text() != message:
+            self.event.setText(message)
+        if self.event.styleSheet() != style:
+            self.event.setStyleSheet(style)
 
     def set_model_status(self, message):
         self.model_status.setText(message)

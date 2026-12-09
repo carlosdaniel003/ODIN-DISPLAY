@@ -1,6 +1,6 @@
 # ODIN DISPLAY
 
-Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V2 → FM V1 → AUX V1. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
+Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V2 → FM V1 → AUX V1. Sem configuração de CHECKS, máscaras, receita fotométrica ou suporte. Julgamento visual experimental OK/NG da sequência.
 
 ## Executar no Windows
 
@@ -43,7 +43,7 @@ Copie o checkpoint AUX V1 para `reports/aux_v1/aux_expert.pt`, o checkpoint FM V
 | OFF | PLACA DESLIGADA (HI) ou DISPLAY APAGADO — AGUARDANDO CHECK ATUAL (BT/USB/FM/AUX) |
 | INCERTO (score máximo abaixo de 90%) | CLASSIFICAÇÃO INCERTA |
 
-Scores Softmax não são confiança calibrada; OFF é aparência visual, não comprovação elétrica ou de presença. O modelo não aprova/reprova a placa integralmente. Defeitos inéditos e transições podem ser classificados incorretamente. Uso supervisionado experimental.
+Scores Softmax não são confiança calibrada; OFF é aparência visual, não comprovação elétrica ou de presença. O OK/NG representa apenas o julgamento visual da sequência de CHECKS, não aprovação elétrica ou funcional integral. Defeitos inéditos e transições podem ser classificados incorretamente. Uso supervisionado experimental.
 
 ## Treinamento HI V2
 
@@ -96,7 +96,7 @@ Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% da
 
 ## Sequência neural HI → BT → USB → FM → AUX
 
-HI, BT, USB, FM e AUX exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, somente USB passa a analisar frames novos. OFF em USB também é hipótese visual de display apagado, não prova elétrica. Quando USB confirma, somente FM passa a analisar frames novos. OFF em FM indica aparência de display apagado. Quando FM confirma, somente AUX passa a analisar frames novos. OFF em AUX é aparência de display apagado, não confirmação. Após AUX confirmada, o painel mantém os cinco CHECKS confirmados como evidência visual histórica e continua mostrando leituras AUX, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de qualquer modelo bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
+HI, BT, USB, FM e AUX exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, somente USB passa a analisar frames novos. OFF em USB também é hipótese visual de display apagado, não prova elétrica. Quando USB confirma, somente FM passa a analisar frames novos. OFF em FM indica aparência de display apagado. Quando FM confirma, somente AUX passa a analisar frames novos. OFF em AUX é aparência de display apagado, não confirmação. Após AUX confirmada, sinaliza PLACA APROVADA — OK (5/5 CHECKS) e retorna imediatamente a HI. F2 reinicia em HI, exceto durante NG; ajustes/perda de frames invalidam evidência parcial, mas não liberam NG. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de qualquer modelo bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
 
 ## Treinamento USB (offline)
 
@@ -130,3 +130,7 @@ Reutilize o dataset de recortes PNG. Classes: 01_OK_AUX = AUX; 01_OK_OFF = OFF; 
 ```
 
 Saída nova: reports/aux_v1/aux_expert.pt (AuxExpertV1) e report.json. Meta de 100% por pasta com score >=90%, cinco épocas consecutivas para parada antecipada. Se não atingir, salva melhor checkpoint experimental e retorna 1; erro retorna 2. Não sobrescreve pesos. Avaliação por reaplicação ao acervo, não teste independente. AUX V1 está integrado após FM V1; utilize o checkpoint existente, sem retreinar. Ausência de defeitos AUX específicos no dataset limita a validação desse tipo de defeito.
+
+## Ciclo visual OK/NG
+
+Cartões dos cinco CHECKS: azul ATUAL, verde APROVADO, cinza PENDENTE e vermelho REPROVADO. Mensagem persistente de avanço acima dos cartões. Após AUX confirmada, banner OK 5/5 e retorno imediato a HI (sem exigir OFF após OK). O banner permanece até novo avanço/NG ou reset manual. DEFEITO válido em qualquer CHECK, com limiar existente >=90%, trava NG imediatamente; a prévia exibe o exato recorte inferido e mantém os scores desse frame. A câmera continua adquirindo imagens; somente o especialista que reprovou monitora OFF. Liberação NG: ao menos três frames distintos consecutivos OFF cobrindo >=1s, lacuna <=500ms. Piscadas breves, INCERTO, OUTRO_OK, perda de câmera ou F2 não liberam. Ajustes de geometria, foto e troca de dispositivo bloqueados durante NG; reconexão do mesmo dispositivo pode retomar o monitoramento. A captura de nova placa retorna a HI após OFF. O julgamento existe na sessão, não é persistido nem comunicado a equipamento externo. O retorno imediato após OK depende de separação física correta das placas. Validação em produção ainda necessária.
