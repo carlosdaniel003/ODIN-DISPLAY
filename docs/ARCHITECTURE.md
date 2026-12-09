@@ -102,3 +102,7 @@ Mover uma máscara invalida somente as suas medidas individuais e as medidas des
 ## Especialista HI experimental offline
 
 neural_dataset.py audita e rotula PNGs nativos; neural_model.py define CNN de três classes e pré-processamento V sem alterar proporção; train_hi.py treina e reporta cada pasta, duplicatas e matriz de confusão do acervo. PyTorch opcional, não importado pela UI. Pesos locais experimentais, sem autorização de produção. Sem dados independentes identificados por placa/sessão, o relatório é somente reaplicação ao treino.
+
+## Teste neural HI ao vivo
+
+neural_inference.py carrega checkpoint local explicitamente experimental (weights_only, CPU, dimensões e classes verificadas), compartilha HiExpert/tensor com treino, converte QImage RGB888 respeitando padding. neural_test_dialog.py mostra amostra e scores no diálogo modal opt-in; QTimer de 200 ms existe somente para diagnóstico aberto, sem fila ou segunda câmera; snapshot recente reutiliza judgment_image. Janela principal compõe callback sem acesso da rede à Sequence, recusa inspeção ativa e mudança de geometria. Inferência síncrona limitada ao diálogo, pode afetar responsividade se CPU lenta; não executada no paintEvent. Histórico limitado 120, sem gravação automática. Não há julgamento nem alteração de calibração, pesos ou receita. PyTorch continua opcional, carregado apenas ao abrir teste.

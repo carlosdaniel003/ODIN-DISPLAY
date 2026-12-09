@@ -123,6 +123,15 @@ class MainWindow(QMainWindow):
         self._camera_buttons += (self.fixture_button,)
         tools.addStretch()
         layout.addLayout(tools)
+        neural_tools = QHBoxLayout()
+        self.neural_button = QPushButton("Teste neural HI")
+        self.neural_button.setToolTip("Teste experimental independente do julgamento")
+        self.neural_button.clicked.connect(self._open_neural_test)
+        self.neural_button.setEnabled(False)
+        self._camera_buttons += (self.neural_button,)
+        neural_tools.addWidget(self.neural_button)
+        neural_tools.addStretch()
+        layout.addLayout(neural_tools)
 
         self.inspection_banner = QLabel()
         self.inspection_banner.setTextFormat(Qt.TextFormat.PlainText)
@@ -449,6 +458,32 @@ class MainWindow(QMainWindow):
         self._timeout.start()
         if not self.camera.open(device_id, key, self._focus, self._focus_target()):
             self._timeout.stop()
+
+    def _open_neural_test(self):
+        if self.inspection.busy or self.video.selecting or not self.camera.active_id:
+            return
+        # Lazy import: optional PyTorch is not required for ordinary startup.
+        try:
+            from .neural_inference import HiPredictor
+            from .neural_test_dialog import NeuralTestDialog
+            predictor = HiPredictor()
+        except Exception as exc:
+            QMessageBox.warning(self, "Teste neural HI", str(exc))
+            return
+        geometry = (self.camera.active_id, self.video.rotation, tuple(self.video.roi))
+
+        def snapshot():
+            if (self._closing or self.inspection.busy or self.video.selecting
+                    or geometry != (self.camera.active_id, self.video.rotation, tuple(self.video.roi))):
+                return None
+            return self._inspection_snapshot()
+
+        dialog = NeuralTestDialog(snapshot, predictor, self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.timer.stop()
+            dialog.deleteLater()
 
     def _take_photo(self):
         if self.video.selecting:

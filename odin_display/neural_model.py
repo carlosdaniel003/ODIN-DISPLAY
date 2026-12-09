@@ -1,4 +1,4 @@
-"""Small experimental CNN; imported only by the offline trainer."""
+"""Small experimental CNN shared by training and opt-in neural testing."""
 import cv2
 import numpy as np
 import torch
