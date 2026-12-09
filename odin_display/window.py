@@ -15,6 +15,7 @@ from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .expert_registry import ExpertRegistry
 from .neural_result_panel import NeuralResultPanel
 from .neural_live import NeuralLiveController
+from .defect_detail_controller import DefectDetailController
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -130,6 +131,10 @@ class MainWindow(QMainWindow):
         camera_panel = QVBoxLayout()
         camera_panel.addWidget(self.camera_heading)
         camera_panel.addWidget(viewport, 1)
+        self.defect_detail_label = QLabel()
+        self.defect_detail_label.setWordWrap(True)
+        self.defect_detail_label.hide()
+        camera_panel.addWidget(self.defect_detail_label)
         self.neural_panel = NeuralResultPanel(self.experts.initial_check)
         self.neural_panel.setMinimumWidth(300)
         self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
@@ -152,6 +157,8 @@ class MainWindow(QMainWindow):
         self.video.camera = self.camera
         self.neural_live = NeuralLiveController(self.experts, self._neural_snapshot,
                                                 self.neural_panel, self)
+        self.defect_detail = DefectDetailController(self)
+        self.defect_detail.ready.connect(self._show_defect_detail)
         self.neural_live.frozen_frame_changed.connect(self._set_frozen_frame)
         self.camera.frame_changed.connect(self.video.update)
         self.camera.devices_changed.connect(self.refresh)
@@ -208,6 +215,7 @@ class MainWindow(QMainWindow):
 
     def _set_frozen_frame(self, image):
         self.video.set_frozen_frame(image)
+        self.defect_detail.request(image)
         frozen = self.video.is_frozen
         self.camera_heading.setText("IMAGEM CONGELADA — NG" if frozen else "CÂMERA AO VIVO")
         for button in self._camera_buttons:
@@ -215,6 +223,21 @@ class MainWindow(QMainWindow):
         self._selection_changed()
         if frozen:
             self.stack.setCurrentWidget(self.video)
+
+    def _show_defect_detail(self, detail):
+        self.video.set_defect_detail(detail)
+        if detail is None or not self.video.is_frozen:
+            self.defect_detail_label.hide()
+            return
+        text = detail.message
+        if detail.regions:
+            missing = sum(r.kind == "missing" for r in detail.regions)
+            extra = sum(r.kind == "extra" for r in detail.regions)
+            text += (f"\nAMARELO — possível segmento apagado indevidamente ({missing})"
+                     f"\nVERMELHO — possível segmento aceso indevidamente ({extra})"
+                     f"\nReferência: {detail.reference}")
+        self.defect_detail_label.setText(text)
+        self.defect_detail_label.show()
 
     def _selection_changed(self):
         device_id = self.combo.currentData()
@@ -288,6 +311,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._closing = True
         self.neural_live.close()
+        self.defect_detail.close()
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)

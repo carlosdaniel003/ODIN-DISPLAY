@@ -14,6 +14,7 @@ class LivePreview(QWidget):
         super().__init__(parent)
         self.camera = None
         self._frozen_frame = None
+        self._detail = None
         self.rotation = 0
         self.roi = FULL_ROI
         self.selecting = False
@@ -29,6 +30,11 @@ class LivePreview(QWidget):
     def set_frozen_frame(self, image):
         # The image is already the native, oriented crop used for inference.
         self._frozen_frame = image
+        self._detail = None
+        self.update()
+
+    def set_defect_detail(self, detail):
+        self._detail = detail if self.is_frozen else None
         self.update()
 
     def begin_selection(self):
@@ -55,6 +61,20 @@ class LivePreview(QWidget):
             fitted = fit_rect(image.size(), QRectF(self.rect()))
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawImage(fitted, image, QRectF(image.rect()))
+            if self._detail is not None:
+                sx, sy = fitted.width()/image.width(), fitted.height()/image.height()
+                painter.save()
+                painter.setClipRect(fitted)
+                for region in self._detail.regions:
+                    color = QColor("#fbbf24" if region.kind == "missing" else "#f87171")
+                    fill = QColor(color)
+                    fill.setAlpha(55)
+                    painter.setPen(QPen(color, 3))
+                    painter.setBrush(fill)
+                    rect = QRectF(fitted.x()+region.x*sx, fitted.y()+region.y*sy,
+                                  region.width*sx, region.height*sy)
+                    painter.drawRect(rect.adjusted(-3,-3,3,3))
+                painter.restore()
             return
         image = self.camera.latest_image() if self.camera else None
         if image is None:
