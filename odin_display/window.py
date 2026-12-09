@@ -1,5 +1,5 @@
 """Full-screen operator interface and composition."""
-from PyQt6.QtCore import QSettings, Qt, QTimer, QSize
+from PyQt6.QtCore import QSettings, Qt, QTimer
 from PyQt6.QtGui import QKeySequence, QShortcut
 from datetime import datetime
 from pathlib import Path
@@ -7,20 +7,12 @@ import hashlib
 import json
 
 from PyQt6.QtCore import QStandardPaths
-from PyQt6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from .preview import LivePreview
-from .display_diagram import DisplayDiagram
 from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
-from .view_geometry import FULL_ROI, normalize_roi, judgment_image, pixel_roi
-from .checks import new_plan
-from .check_editor import CheckEditor
-from .recipe_store import RecipeStore, structure_signature
-from .inspection_panel import InspectionPanel
-from .fixture_dialog import FixtureDialog
-from .fixture_model import FixtureModel,presence_config
-from .fixture_reader import split_fixture_frame
-from .fixture_store import FixtureStore
+from .view_geometry import FULL_ROI, normalize_roi, judgment_image
+from .expert_registry import ExpertRegistry
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -59,6 +51,7 @@ class MainWindow(QMainWindow):
         self._roi_size = None
         self._format = ""
         self._focus = normalize_focus(None)
+        self.experts = ExpertRegistry()
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -112,40 +105,17 @@ class MainWindow(QMainWindow):
         for button in self._camera_buttons:
             button.setEnabled(False)
             tools.addWidget(button)
-        self.check_button = QPushButton("Configurar CHECKS")
-        self.check_button.clicked.connect(self._configure_checks)
-        self.check_button.setEnabled(False)
-        tools.addWidget(self.check_button)
-        self.fixture_button = QPushButton("Configurar suporte")
-        self.fixture_button.clicked.connect(self._configure_fixture)
-        self.fixture_button.setEnabled(False)
-        tools.addWidget(self.fixture_button)
-        self._camera_buttons += (self.fixture_button,)
         tools.addStretch()
         layout.addLayout(tools)
         neural_tools = QHBoxLayout()
-        self.neural_button = QPushButton("Teste neural HI")
-        self.neural_button.setToolTip("Teste experimental independente do julgamento")
+        self.neural_button = QPushButton(f"Teste neural {self.experts.active_check}")
+        self.neural_button.setToolTip("Diagnóstico neural experimental — sem aprovação de placa")
         self.neural_button.clicked.connect(self._open_neural_test)
         self.neural_button.setEnabled(False)
         self._camera_buttons += (self.neural_button,)
         neural_tools.addWidget(self.neural_button)
         neural_tools.addStretch()
         layout.addLayout(neural_tools)
-
-        self.inspection_banner = QLabel()
-        self.inspection_banner.setTextFormat(Qt.TextFormat.PlainText)
-        self.inspection_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.inspection_banner.setWordWrap(True)
-        self.inspection_banner.hide()
-        layout.addWidget(self.inspection_banner)
-        self.inspection_caption = QLabel()
-        self.inspection_caption.setTextFormat(Qt.TextFormat.PlainText)
-        self.inspection_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.inspection_caption.setWordWrap(True)
-        self.inspection_caption.setStyleSheet("color:#cbd5e1;font-size:13px;")
-        self.inspection_caption.hide()
-        layout.addWidget(self.inspection_caption)
 
         viewport = QWidget()
         self.stack = QStackedLayout(viewport)
@@ -161,35 +131,10 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.video)
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
-        comparison = QHBoxLayout()
-        comparison.setSpacing(12)
-        camera_panel = QVBoxLayout()
         self.camera_heading = QLabel("CÂMERA AO VIVO")
         self.camera_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
-        camera_panel.addWidget(self.camera_heading)
-        camera_panel.addWidget(viewport,1)
-        comparison.addLayout(camera_panel,1)
-        digital_panel = QVBoxLayout()
-        digital_heading = QLabel("DISPLAY DIGITAL | SEGMENTOS ANALISADOS")
-        digital_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
-        digital_panel.addWidget(digital_heading)
-        self.display_diagram = DisplayDiagram()
-        digital_panel.addWidget(self.display_diagram,1)
-        legend = QLabel('<span style="color:#22c55e">ACESO</span> &nbsp; '
-                        '<span style="color:#ef4444">APAGADO</span> &nbsp; '
-                        '<span style="color:#fb923c">INCERTO / DIVERGENTE</span> &nbsp; '
-                        '<span style="color:#ff1744">NG (contorno branco)</span> &nbsp; <span style="color:#94a3b8">SEM LEITURA</span>')
-        legend.setWordWrap(True)
-        legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        digital_panel.addWidget(legend)
-        comparison.addLayout(digital_panel,1)
-        layout.addLayout(comparison,1)
-        self.inspection = InspectionPanel(self._load_inspection_data, self._inspection_snapshot, self._inspection_key,
-                                          debug_context=self._debug_context)
-        self.inspection.running_changed.connect(self._inspection_lock)
-        self.inspection.fixture_mode_changed.connect(self._fixture_mode_changed)
-        self.inspection.visual_changed.connect(self._show_inspection_visual)
-        layout.addWidget(self.inspection)
+        layout.addWidget(self.camera_heading)
+        layout.addWidget(viewport, 1)
 
         footer = QHBoxLayout()
         self.status = QLabel("Inicializando…")
@@ -224,7 +169,6 @@ class MainWindow(QMainWindow):
         self._listed = candidates(devices)
         active = self.camera.active_id
         if active and not any(d.id == active for d in self._listed):
-            self.inspection.set_available(False)
             self.camera.close()
             self._timeout.stop()
             active = None
@@ -253,11 +197,9 @@ class MainWindow(QMainWindow):
             self._show_status("Aguardando câmera USB externa. Conecte o dispositivo.")
 
     def _selection_changed(self):
-        self.open_button.setEnabled(bool(self.combo.currentData()) and not (hasattr(self, "inspection") and self.inspection.busy))
+        self.open_button.setEnabled(bool(self.combo.currentData()))
 
     def _open_selected(self):
-        if self.inspection.busy:
-            return
         device_id = self.combo.currentData()
         if not device_id or not any(d.id == device_id for d in self._listed):
             return
@@ -267,8 +209,6 @@ class MainWindow(QMainWindow):
     def _start(self, device_id):
         if self.camera.active_id == device_id:
             return
-        self.inspection.clear_result()
-        self.display_diagram.set_layout((),message="Aguardando câmera.")
         self._load_profile(device_id)
         self._timeout.start()
         if not self.camera.open(device_id, self._format, self._focus, self._focus_target()):
@@ -276,14 +216,11 @@ class MainWindow(QMainWindow):
 
     def _show_status(self, message):
         self._cancel_roi()
-        self.inspection.set_available(False)
-        self.check_button.setEnabled(False)
         for button in self._camera_buttons:
             button.setEnabled(False)
         self.status.setText(message)
         self.placeholder.setText(message)
         self.stack.setCurrentWidget(self.placeholder)
-        self.display_diagram.set_layout((),message="Aguardando câmera.")
         self.details.setText("ESC / F11 — tela cheia")
         if not self.camera.active_id:
             self._timeout.stop()
@@ -293,20 +230,12 @@ class MainWindow(QMainWindow):
         previous_size = self._roi_size
         self._roi_size = (width, height)
         if previous_size is not None and previous_size != self._roi_size:
-            self.inspection.cancel()
-            self.inspection.clear_result()
             self._update_focus_target()
         self._format = self.camera.requested_format
         self._save_profile()
         for button in self._camera_buttons:
-            button.setEnabled(not self.inspection.busy)
-        self.check_button.setEnabled(not self.inspection.busy)
-        self.inspection.set_available(True)
-        if not self.inspection.busy:
-            self._load_fixture()
+            button.setEnabled(True)
         self.stack.setCurrentWidget(self.video)
-        if not self.inspection.running and self.inspection.sequence is None:
-            self._refresh_display_layout()
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
         timing = f"  |  abertura: {elapsed:.0f} ms" if elapsed >= 0 else ""
@@ -327,7 +256,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._closing = True
-        self.inspection.set_available(False)
         self._timeout.stop()
         self.camera.close()
         super().closeEvent(event)
@@ -370,13 +298,11 @@ class MainWindow(QMainWindow):
 
     def _rotate(self, degrees):
         self._cancel_roi()
-        self.inspection.clear_result()
         self.video.rotation = (self.video.rotation + degrees) % 360
         self.video.roi = FULL_ROI
         self._update_focus_target()
         self._save_profile()
         self.video.update()
-        self._refresh_display_layout()
         self.status.setText(f"Rotação {self.video.rotation}° | Recorte redefinido")
 
     def _select_roi(self):
@@ -384,43 +310,36 @@ class MainWindow(QMainWindow):
             self._cancel_roi()
             return
         self.video.begin_selection()
-        self.display_diagram.set_layout((),message="Ajustando recorte.")
-        self.check_button.setEnabled(False)
-        self.inspection.set_available(False)
         self.roi_button.setText("Cancelar recorte")
         self.photo_button.setEnabled(False)
+        self.neural_button.setEnabled(False)
         self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
 
     def _cancel_roi(self):
         if self.video.selecting:
             self.video.end_selection()
             self.roi_button.setText("Selecionar recorte")
-            self.photo_button.setEnabled(bool(self.camera.active_id))
-            self.check_button.setEnabled(bool(self.camera.active_id))
-            self.inspection.set_available(bool(self.camera.active_id))
-            self._refresh_display_layout()
+            active = bool(self.camera.active_id)
+            self.photo_button.setEnabled(active)
+            self.neural_button.setEnabled(active)
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):
-        self.inspection.clear_result()
         self.video.roi = normalize_roi(roi)
         self._update_focus_target()
         self._cancel_roi()
         self._save_profile()
-        self._refresh_display_layout()
         self.status.setText("Recorte salvo | Exibindo área de julgamento")
 
     def _reset_roi(self):
-        self.inspection.clear_result()
         self._cancel_roi()
         self.video.roi = FULL_ROI
         self._update_focus_target()
         self._save_profile()
         self.video.update()
-        self._refresh_display_layout()
 
     def _configure(self):
-        if not self.camera.active_id or self.inspection.busy:
+        if not self.camera.active_id:
             return
         device_id = self.camera.active_id
         pending = []
@@ -433,14 +352,6 @@ class MainWindow(QMainWindow):
         if dialog.changed:
             self._focus = dialog.focus
             self._save_profile()
-            try:
-                key=self._inspection_key()
-                if key:
-                    self._fixture_store(key).invalidate()
-            except (OSError,ValueError,TypeError,KeyError) as exc:
-                QMessageBox.warning(self,"Suporte",f"Falha ao invalidar suporte: {exc}. Não use ciclo automático até recalibrar.")
-            self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool),error="Foco/exposição alterados; recalibre o suporte.")
-            self._invalidate_calibration()
             self._update_focus_target()
         dialog.deleteLater()
         if pending:
@@ -452,31 +363,27 @@ class MainWindow(QMainWindow):
             return
         self._format = key
         self._roi_size = None
-        self.inspection.clear_result()
-        self.display_diagram.set_layout((),message="Aguardando novo formato.")
+        self._cancel_roi()
         self.camera.close()
         self._timeout.start()
         if not self.camera.open(device_id, key, self._focus, self._focus_target()):
             self._timeout.stop()
 
     def _open_neural_test(self):
-        if self.inspection.busy or self.video.selecting or not self.camera.active_id:
+        if self.video.selecting or not self.camera.active_id:
             return
-        # Lazy import: optional PyTorch is not required for ordinary startup.
         try:
-            from .neural_inference import HiPredictor
             from .neural_test_dialog import NeuralTestDialog
-            predictor = HiPredictor()
+            predictor = self.experts.load_active()
         except Exception as exc:
             QMessageBox.warning(self, "Teste neural HI", str(exc))
             return
-        geometry = (self.camera.active_id, self.video.rotation, tuple(self.video.roi))
+        geometry = self._capture_geometry()
 
         def snapshot():
-            if (self._closing or self.inspection.busy or self.video.selecting
-                    or geometry != (self.camera.active_id, self.video.rotation, tuple(self.video.roi))):
+            if geometry != self._capture_geometry():
                 return None
-            return self._inspection_snapshot()
+            return self._neural_snapshot()
 
         dialog = NeuralTestDialog(snapshot, predictor, self)
         try:
@@ -510,276 +417,17 @@ class MainWindow(QMainWindow):
             return
         self.status.setText(f"Foto salva: {roi_path.name} + original")
 
-    def _inspection_key(self):
-        if not self.camera.active_id or self._roi_size is None or self.video.selecting:
+    def _capture_geometry(self):
+        """Camera-only identity; no calibration or recipe lookup."""
+        if self._closing or not self.camera.active_id or self._roi_size is None or self.video.selecting:
             return None
-        data = [self.camera.active_id, self._roi_size, self.camera.requested_format,
-                self.video.rotation, list(self.video.roi)]
-        return "inspection/" + hashlib.sha256(json.dumps(data).encode("utf-8")).hexdigest()
+        return (self.camera.active_id, self._roi_size, self.camera.requested_format,
+                self.video.rotation, tuple(self.video.roi))
 
-    def _debug_context(self):
-        return {"camera_resolution": self._roi_size, "rotation": self.video.rotation,
-                "roi": list(self.video.roi), "format": self.camera.requested_format,
-                "focus": self.camera.focus_context()}
-
-    def _recipe_store(self):
-        root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
-        if not root:
-            raise OSError("Diretório local da aplicação indisponível.")
-        return RecipeStore(Path(root))
-
-    def _recipe_geometry(self):
-        return {"size": self._roi_size, "rotation": self.video.rotation,
-                "roi": list(self.video.roi), "format": self.camera.requested_format}
-
-    def _legacy_recipes(self, store):
-        keys = [k for k in self._settings.allKeys() if k.startswith("inspection/")]
-        return store.legacy_candidates({k:self._settings.value(k) for k in keys})
-
-    def _load_check_data(self, include_images=False, interactive=False):
-        key = self._inspection_key()
-        if not key:
-            raise ValueError("Aguarde a geometria da câmera.")
-        store = self._recipe_store()
-        plan,images,mismatch = store.load(key,include_images)
-        if plan is not None:
-            return plan,images,mismatch
-        candidates,errors = self._legacy_recipes(store)
-        if candidates:
-            signatures = {structure_signature(c[1]) for c in candidates}
-            if len(signatures) == 1:
-                chosen = next((c for c in candidates if c[0] == key),candidates[0])
-            elif not interactive:
-                raise ValueError("Há receitas antigas diferentes. Abra Configurar CHECKS para recuperar uma.")
-            else:
-                labels = [f"{i+1} | {len(c[1]['masks'])} máscaras | "
-                          + ", ".join(x["name"] for x in c[1]["checks"])
-                          + (" | geometria atual" if c[0] == key else " | outro perfil")
-                          for i,c in enumerate(candidates)]
-                label,ok = QInputDialog.getItem(self,"Recuperar configuração",
-                    "Escolha a receita anterior. Os outros arquivos serão preservados.",labels,0,False)
-                if not ok:
-                    return None,{},False
-                chosen = candidates[labels.index(label)]
-            store.migrate(chosen,key,self._recipe_geometry())
-            return store.load(key,include_images)
-        if errors:
-            raise ValueError("Arquivos anteriores ilegíveis; recuperação manual necessária.")
-        return new_plan(),{},False
-
-    def _load_inspection_data(self):
-        plan,images,mismatch = self._load_check_data(include_images=True)
-        if mismatch:
-            raise ValueError("Geometria alterada. Abra Configurar CHECKS, confira o alinhamento e recapture referências.")
-        return plan,images
-
-    def _fixture_mode_changed(self,enabled):
-        self._settings.setValue("fixture/enabled",bool(enabled))
-        self._settings.sync()
-        self._inspection_lock(self.inspection.busy)
-
-    def _fixture_store(self,key):
-        root=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
-        if not root:
-            raise OSError("Diretório local do suporte indisponível.")
-        return FixtureStore(Path(root),key)
-
-    def _fixture_snapshot(self):
-        image=self.camera.latest_image(max_age=.5)
-        if image is None or self._inspection_key() is None:
+    def _neural_snapshot(self):
+        if self._capture_geometry() is None:
             return None
-        token=self.camera.frame_id
-        full,crop=split_fixture_frame(image,self.video.rotation,self.video.roi)
-        return token,full,crop
-
-    def _load_fixture(self):
-        key=self._inspection_key()
-        error=""
-        try:
-            record=self._fixture_store(key).load()
-            config=presence_config(record.get("active"),self.video.roi)
-            model=FixtureModel(config)
-        except (OSError,ValueError,TypeError,KeyError) as exc:
-            model=None
-            error=str(exc)
-        enabled=self._settings.value("fixture/enabled",False,type=bool)
-        self.inspection.configure_fixture(model,key,self._fixture_snapshot,enabled,error=error)
-
-    def _configure_fixture(self):
-        if self.inspection.busy:
-            return
-        key=self._inspection_key()
-        frame=self._fixture_snapshot()
-        if key is None or frame is None:
-            QMessageBox.warning(self,"Suporte","Aguarde um frame recente.")
-            return
-        roi=tuple(self.video.roi)
-        try:
-            store=self._fixture_store(key)
-            record=store.load()
-        except (OSError,ValueError,TypeError,KeyError) as exc:
-            QMessageBox.warning(self,"Suporte",str(exc))
-            return
-        def snapshot():
-            current=self._fixture_snapshot() if key==self._inspection_key() else None
-            return current[1] if current else None
-        def save_draft(config):
-            if key!=self._inspection_key():
-                raise ValueError("Geometria mudou; referência não salva.")
-            store.save_draft(config)
-        dialog=FixtureDialog(snapshot,frame[1],roi,record.get("draft") or record.get("active"),self,save_draft=save_draft)
-        if dialog.exec()!=dialog.DialogCode.Accepted:
-            return
-        if key!=self._inspection_key():
-            QMessageBox.warning(self,"Suporte","Geometria alterada. Calibração não ativada.")
-            return
-        try:
-            model=FixtureModel(dialog.config)
-            store.commit(dialog.config)
-        except (OSError,ValueError,TypeError,KeyError) as exc:
-            QMessageBox.warning(self,"Suporte",f"Não foi possível salvar a calibração ativa: {exc}")
-            return
-        self._settings.setValue("fixture/enabled",False)
-        self._settings.sync()
-        self.inspection.configure_fixture(model,key,self._fixture_snapshot,False)
-        self.status.setText("SUPORTE CONFIGURADO E SALVO — marque Ciclo automático.")
-
-    def _inspection_snapshot(self):
         image = self.camera.latest_image(max_age=.5)
-        if image is None or self._inspection_key() is None:
+        if image is None:
             return None
-        return self.camera.frame_id, judgment_image(image,self.video.rotation,self.video.roi)
-
-    def _configure_checks(self):
-        if self.inspection.busy:
-            return
-        key = self._inspection_key()
-        frame = self._inspection_snapshot()
-        if key is None or frame is None:
-            QMessageBox.warning(self,"CHECKS","Aguarde um frame recente.")
-            return
-        def snapshot():
-            value = self._inspection_snapshot() if key == self._inspection_key() else None
-            return value[1] if value is not None else None
-        try:
-            plan, images, mismatch = self._load_check_data(include_images=True,interactive=True)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            answer = QMessageBox.question(self,"Recuperação de CHECKS",
-                f"Não foi possível carregar a receita: {exc}. Os arquivos existentes estão preservados. "
-                "Deseja abrir um editor de recuperação para importar um debug anterior?")
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-            plan,images,mismatch = new_plan(),{},True
-            recovering = True
-        else:
-            recovering = False
-        if plan is None:
-            return
-        if mismatch and not recovering:
-            answer = QMessageBox.question(self,"Geometria diferente",
-                "A receita permanente foi recuperada. As máscaras e estados foram preservados. "
-                "Confira o alinhamento na prévia antes de recapturar as referências. "
-                "Se o recorte estiver diferente, feche e restaure o enquadramento primeiro. Abrir editor?")
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-        editor = CheckEditor(plan,snapshot,frame[1],self,images=images,debug_context=self._debug_context(),geometry_changed=mismatch)
-        if editor.exec() == editor.DialogCode.Accepted:
-            if recovering and not editor.imported_recipe:
-                QMessageBox.warning(self,"Recuperação","Importe um debug válido antes de substituir uma receita ilegível. Arquivos preservados.")
-                return
-            if key != self._inspection_key():
-                QMessageBox.warning(self,"CHECKS","Geometria alterada; configuração não salva.")
-                return
-            try:
-                if mismatch or editor.imported_recipe:
-                    answer = QMessageBox.question(self,"Confirmar alinhamento",
-                        "Confirma que as máscaras estão corretamente posicionadas sobre os segmentos no recorte atual? "
-                        "A receita anterior será mantida em backup.")
-                    if answer != QMessageBox.StandardButton.Yes:
-                        return
-                self._recipe_store().save(editor.plan, editor.images,key,self._recipe_geometry())
-            except (OSError, ValueError, KeyError, TypeError) as exc:
-                QMessageBox.warning(self, "CHECKS", f"Falha ao salvar ({type(exc).__name__}); configuração anterior preservada.")
-                return
-            self.inspection.clear_result()
-            self._load_fixture()
-            self._refresh_display_layout()
-            self.status.setText("Configuração CHECKS salva localmente.")
-
-    def _invalidate_calibration(self):
-        key = self._inspection_key()
-        if key is None:
-            return
-        try:
-            # Migrate first if necessary. Never erase permanent structure.
-            plan,_,mismatch = self._load_check_data(include_images=False)
-            if plan is not None and (plan["masks"] or plan["checks"]):
-                self._recipe_store().invalidate(key)
-                self.inspection.clear_result()
-                self.inspection.refresh_recipe_status()
-                self.status.setText("Foco/exposição alterados; máscaras e CHECKS preservados. Recalibre as referências.")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            self.inspection.set_available(False)
-            QMessageBox.warning(self, "CHECKS", f"Falha ao invalidar calibração: {exc}. Dados preservados. Não inicie inspeção.")
-
-    def _diagram_size(self):
-        if not self._roi_size:
-            return None
-        width,height = self._roi_size
-        if self.video.rotation in (90,270):
-            width,height = height,width
-        return pixel_roi(QSize(width,height),self.video.roi).size()
-
-    def _refresh_display_layout(self):
-        """Read the stored structure only on configuration/geometry events."""
-        key = self._inspection_key()
-        self.inspection.refresh_recipe_status()
-        if not self.inspection.busy and self.inspection.fixture_key != key:
-            if key:
-                self._load_fixture()
-            else:
-                self.inspection.configure_fixture(None,None,None,self._settings.value("fixture/enabled",False,type=bool))
-        if not key:
-            self.display_diagram.set_layout((),message="Aguardando geometria da câmera.")
-            return
-        try:
-            plan,_,mismatch = self._recipe_store().load(key,False)
-            message = ("Geometria alterada — confira as máscaras no editor."
-                       if mismatch else "")
-            self.display_diagram.set_layout((plan or {}).get("masks",()),self._diagram_size(),message)
-        except (OSError, ValueError, KeyError, TypeError):
-            self.display_diagram.set_layout((),message="Abra Configurar CHECKS para recuperar a receita.")
-
-    def _show_inspection_visual(self,view,image):
-        # Live camera remains clean and independent of the sampled schematic.
-        # Retain the explicitly frozen final evidence only after a verdict.
-        frozen = bool(view is not None and image is not None
-                      and self.inspection.sequence is not None
-                      and self.inspection.sequence.status in ("OK","NG"))
-        failures = tuple(m for m in view.masks if m.failed) if frozen else ()
-        self.video.set_review_frame(image if frozen else None,failures)
-        self.camera_heading.setText("CÂMERA | ÚLTIMO FRAME JULGADO" if frozen else "CÂMERA AO VIVO")
-        self.display_diagram.set_readings(view.masks if view else (),image.size() if image is not None else None)
-        self.inspection_banner.setVisible(view is not None)
-        self.inspection_caption.setVisible(view is not None)
-        if view is None:
-            self.inspection_banner.clear()
-            self.inspection_caption.clear()
-            return
-        colors = {"ok":("#123526","#86efac"),"ng":("#401d25","#fda4af"),
-                  "active":("#10334a","#7dd3fc"),"neutral":("#17263a","#fbbf24")}
-        bg,fg = colors[view.tone]
-        style = f"background:{bg};color:{fg};font-size:21px;font-weight:700;padding:6px;border-radius:6px;"
-        if self.inspection_banner.styleSheet() != style:
-            self.inspection_banner.setStyleSheet(style)
-        self.inspection_banner.setText(view.headline)
-        self.inspection_caption.setText(view.caption)
-
-    def _inspection_lock(self, running):
-        running = self.inspection.busy
-        active = bool(self.camera.active_id) and not self.video.selecting
-        for button in self._camera_buttons:
-            button.setEnabled(active and not running)
-        self.check_button.setEnabled(active and not running)
-        self.combo.setEnabled(not running)
-        self._selection_changed()
+        return self.camera.frame_id, judgment_image(image, self.video.rotation, self.video.roi)

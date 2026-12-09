@@ -1,4 +1,10 @@
-# Arquitetura — etapas 1 a 3
+# Arquitetura — migração neural
+
+## Fluxo ativo — migração etapa 1
+
+main.py → window.MainWindow → CameraSession e LivePreview, perfil de câmera existente e recorte nativo via judgment_image. expert_registry.ExpertRegistry registra apenas HI e carrega HiPredictor sob demanda; o diálogo neural existente usa snapshot recente de geometria inalterada, sem receita ou motor de julgamento. Carga de pesos não ocorre na abertura da câmera. Falhas não acionam fallback. A interface transitória mantém o teste separado e não emite veredito. Nenhum timer adicional nesta etapa. Os módulos abaixo relativos ao motor anterior são mantidos como legado inativo, sem importação na janela principal; a limpeza física ficará para etapa autorizada posterior. Dados e preferências legados não são lidos nem alterados. A interface final e análise contínua ainda não foram implantadas.
+
+## Arquitetura histórica — etapas 1 a 3
 
 - main.py: composição e ciclo de vida da aplicação PyQt6 (Qt 6).
 - odin_display/camera_policy.py: classificação por metadados e escolha automática, sem dependência Qt.

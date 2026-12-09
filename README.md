@@ -1,5 +1,9 @@
 # ODIN DISPLAY
 
+## Estado atual — migração neural, etapa 1
+
+O fluxo ativo de main.py não instancia nem consulta o motor fotométrico, a receita CHECKS, o suporte ou o desenho de máscaras. O único especialista registrado é HI V2; nesta etapa de transição, a análise ainda ocorre no botão Teste neural HI, sem julgamento automático. Os controles de câmera, perfil por dispositivo, foco, rotação, recorte e fotografia permanecem. A abertura do modelo local reports/hi_v2/hi_expert.pt é sob demanda; falta ou incompatibilidade bloqueia o teste, sem fallback ao motor legado. As seções sobre CHECKS, suporte, alinhamento e HI V1 abaixo são documentação histórica; os módulos e arquivos de configuração antigos permanecem preservados, sem acesso pelo fluxo ativo. Não é necessário recalibrar ou retreinar. A simplificação visual definitiva e análise contínua exigem autorização posterior. Teste neural não emite OK/NG de placa.
+
 Aplicação desktop independente para o futuro sistema de inspeção de displays.
 Não depende do ODIN anterior nem importa seus módulos.
 Interface em PyQt6 e Qt Multimedia.
