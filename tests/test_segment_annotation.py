@@ -87,17 +87,18 @@ class SegmentAnnotationTests(unittest.TestCase):
         self.assertTrue(all(abs(a-b)<=2 for a,b in zip(drawn[0],(400,70,20,30))))
         canvas.close()
 
-    def test_dialog_navigation_keeps_draft_in_memory(self):
+    def test_dialog_navigation_and_reopen_keep_saved_draft(self):
         with TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory)/"dataset"
+            db=Path(directory)/"reports"/"annotations.sqlite3"
             folder=root/"01_OK_OFF"
-            folder.mkdir()
+            folder.mkdir(parents=True)
             image=QImage(660,200,QImage.Format.Format_RGB888)
             image.fill(Qt.GlobalColor.black)
             for name in ("a.png","b.png"):
                 self.assertTrue(image.save(str(folder/name)))
             before={p:p.read_bytes() for p in root.rglob("*.png")}
-            dialog=SegmentAnnotationDialog(root)
+            dialog=SegmentAnnotationDialog(root,db=db)
             self.assertEqual(len(dialog.paths),2)
             dialog._none(False)
             dialog._navigate(1)
@@ -106,4 +107,9 @@ class SegmentAnnotationTests(unittest.TestCase):
             self.assertEqual(dialog.draft.observed_count,30)
             self.assertEqual(before,{p:p.read_bytes() for p in root.rglob("*.png")})
             dialog.deleteLater()
+            self.app.processEvents()
+            reopened=SegmentAnnotationDialog(root,db=db)
+            self.assertEqual(reopened.draft.observed_count,30)
+            self.assertEqual(len(reopened.saved),1)
+            reopened.deleteLater()
             self.app.processEvents()
