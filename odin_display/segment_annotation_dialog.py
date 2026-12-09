@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (QApplication,QCheckBox,QComboBox,QDialog,QHBoxLayou
 from .neural_inference import value_plane
 from .segment_annotation import list_crops,initial_draft,NAMES
 from .segment_annotation_canvas import AnnotationCanvas
-from .segment_annotation_store import AnnotationStore, DEFAULT_DB, generate_all, load_crop
+from .segment_annotation_store import AnnotationStore, DEFAULT_DB, generate_all, load_crop, write_summary
 
 ROOT=Path(__file__).resolve().parents[1]
 LABELS=(("lit","Aceso normal"),("missing","NG — deveria estar aceso"),
@@ -32,7 +32,12 @@ class BatchWorker(QThread):
 
     def run(self):
         try:
-            self.completed.emit(generate_all(self.store,self.progress.emit))
+            result=generate_all(self.store,self.progress.emit)
+            try:
+                result["report"]=str(write_summary(self.store,result))
+            except (OSError,ValueError) as exc:
+                result["report_error"]=str(exc)
+            self.completed.emit(result)
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -271,6 +276,10 @@ class SegmentAnnotationDialog(QDialog):
             f"Geradas: {result['generated']} | Preservadas: {result['preserved']} | "
             f"Observados: {result['observed']} | Indeterminados: {result['unknown']} | "
             f"Faltando: {result['missing']} | Extras: {result['extra']} | Erros: {len(result['errors'])}")
+        self.batch_status.setToolTip(result.get("report",result.get("report_error","")))
+        if result.get("report_error"):
+            QMessageBox.warning(self,"Relatório não salvo",
+                                "Anotações persistidas; relatório indisponível: "+result["report_error"])
         if result["errors"]:
             QMessageBox.warning(self,"Fotos não processadas","\n".join(
                 r["file"]+": "+r["error"] for r in result["errors"]))
