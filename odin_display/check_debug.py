@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton, QHBoxLayout, QVBoxLayout
 
-from .checks import calibration_details, validate, MIN_GAP
+from .checks import calibration_details, validate, MIN_GAP, reference_gaps
 from .hybrid import describe_models
 from .blink_policy import is_blinking
 
@@ -30,6 +30,7 @@ def build_debug(plan, context=None, sequence=None, errors=None, hybrid=None):
         "check_count": len(checks),
         "board_off_sample_count": len(plan.get("board_off", {})),
         "board_off_photo_saved": bool(plan.get("board_off_image")),
+        "missing_saved_photo_samples": {str(i): list(ids) for i, ids in reference_gaps(plan).items()},
         "checks": [
             {"name": c.get("name"), "stable_ms": c.get("stable_ms"), "blinking": is_blinking(c),
              "states": c.get("states", {}), "reference_sample_count": len(c.get("reference", {})),

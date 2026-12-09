@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QVBoxLayout, QFileDialog,
 )
 
-from .checks import ON, OFF, calibration_details, valid_sample
+from .checks import ON, OFF, calibration_details, valid_sample, reference_gaps
 from .blink_policy import is_blinking
 from .check_diagnostics import diagnose
 from .reference_store import image_key, referenced_images
@@ -18,6 +18,7 @@ from .recipe_store import from_debug, clean_empty_recipe, remove_check
 from .check_debug import build_debug, show_debug
 from .segment_reader import read_segments, prepare_hybrid
 from .mask_canvas import MaskCanvas
+from .reference_recovery import reference_source, recovery_image, recover_samples
 from .mask_edit import add_mask, delete_mask, find_mask, move_mask, toggle_state
 
 
@@ -113,6 +114,9 @@ class CheckEditor(QDialog):
             b.clicked.connect(fn)
             calibration.addWidget(b)
         layout.addLayout(calibration)
+        self.recover_samples_button = QPushButton("Recuperar amostras das fotos salvas")
+        self.recover_samples_button.clicked.connect(self._recover_saved_samples)
+        layout.addWidget(self.recover_samples_button)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
@@ -137,11 +141,75 @@ class CheckEditor(QDialog):
         cancel = QPushButton("Cancelar")
         cancel.clicked.connect(self.reject)
         save = QPushButton("Salvar configuração")
-        save.clicked.connect(self.accept)
+        save.clicked.connect(self._save_configuration)
         bottom.addWidget(cancel)
         bottom.addWidget(save)
         layout.addLayout(bottom)
         self._refresh_checks(0)
+
+    def _review_saved_photo(self, name, image, states, missing):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Conferir referência salva — " + name)
+        dialog.resize(1040, 560)
+        layout = QVBoxLayout(dialog)
+        note = QLabel(f"{name}: {len(missing)} amostra(s) a recuperar: " + ", ".join(missing)
+            + "\nConfira nesta FOTO SALVA se TODAS as máscaras estão nos segmentos corretos "
+              "e os estados esperados correspondem à placa boa fotografada. "
+              "Verde = ACESO; vermelho = APAGADO; tracejado = amostra pendente. "
+              "Não é necessário colocar outra placa ou mudar o modo do display.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        canvas = MaskCanvas(image, dialog)
+        canvas.masks = self.plan["masks"]
+        canvas.states = states
+        canvas.pending = set(missing)
+        canvas.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        canvas.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        layout.addWidget(canvas, 1)
+        buttons = QHBoxLayout()
+        skip = QPushButton("Não corresponde / pular")
+        skip.clicked.connect(dialog.reject)
+        confirm = QPushButton("Confirmar foto e recuperar amostras")
+        confirm.clicked.connect(dialog.accept)
+        skip.setDefault(True)
+        confirm.setAutoDefault(False)
+        buttons.addWidget(skip)
+        buttons.addWidget(confirm)
+        layout.addLayout(buttons)
+        return dialog.exec() == QDialog.DialogCode.Accepted
+
+    def _recover_saved_samples(self):
+        gaps = reference_gaps(self.plan)
+        if not gaps:
+            return
+        recovered = 0
+        problems = []
+        for index, missing in gaps.items():
+            try:
+                name, _, states, _ = reference_source(self.plan, index)
+                image = recovery_image(self.plan, self.images, index, self.fallback_image.size())
+                if self._review_saved_photo(name, image, states, missing):
+                    recovered += len(recover_samples(self.plan, self.images, index,
+                        self.fallback_image.size(), confirmed=True))
+            except (ValueError, KeyError, TypeError) as exc:
+                problems.append(str(exc))
+        self._refresh_masks()
+        self._show_reference()
+        remaining = sum(len(ids) for ids in reference_gaps(self.plan).values())
+        text = f"{recovered} amostra(s) recuperada(s) das fotografias existentes. "
+        text += f"{remaining} pendente(s). Salve a configuração para persistir a recuperação."
+        if problems:
+            text += "\n" + "\n".join(problems)
+        QMessageBox.information(self, "Recuperação das referências", text)
+
+    def _save_configuration(self):
+        if reference_gaps(self.plan):
+            if QMessageBox.question(self, "Amostras pendentes",
+                    "Existem fotos salvas com amostras ausentes. Recuperar agora sem novas capturas? "
+                    "Se optar por não recuperar, o rascunho será salvo, mas a inspeção ficará bloqueada.")
+                    == QMessageBox.StandardButton.Yes:
+                self._recover_saved_samples()
+        self.accept()
 
     def _import_debug(self):
         path,_ = QFileDialog.getOpenFileName(self,"Recuperar receita por debug","","Debug CHECKS (*.json *.txt);;Todos os arquivos (*)")
@@ -279,6 +347,7 @@ class CheckEditor(QDialog):
 
     def _refresh_masks(self):
         self._building = True
+        self.recover_samples_button.setEnabled(bool(reference_gaps(self.plan)))
         self._hybrid = prepare_hybrid(self.plan,self.images)
         self._diagnostics = diagnose(self.plan,self._hybrid)
         c = self._current()

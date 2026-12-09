@@ -33,6 +33,26 @@ def valid_sample(sample):
         return False
 
 
+def reference_gaps(plan):
+    """Saved photos with absent/invalid per-mask measurements.
+
+    Numeric-only legacy calibration retains its existing validation.
+    A photo-backed phase must not silently omit a mask, even if another
+    phase supplies enough samples to calculate global bounds.
+    """
+    gaps = {}
+    ids = [m["id"] for m in plan["masks"]]
+    sources = [(-1, plan.get("board_off_image"), plan.get("board_off", {}))]
+    sources += [(i, c.get("reference_image"), c.get("reference", {}))
+                for i, c in enumerate(plan["checks"])]
+    for index, meta, samples in sources:
+        if meta:
+            missing = tuple(mid for mid in ids if not valid_sample(samples.get(mid)))
+            if missing:
+                gaps[index] = missing
+    return gaps
+
+
 def calibration_details(plan, mask):
     """Same evidence for validation, display and debug; never relax limits."""
     mid = mask["id"]
@@ -148,6 +168,11 @@ def validation_issues(plan, hybrid=None):
         if type(ms) is not int or not 200 <= ms <= 5000:
             errors.append(ValidationIssue(f"{name}: estabilidade fora de 200–5000 ms.",
                                           checks=(i,),action="Ajuste o tempo de estabilidade."))
+    for index, missing in reference_gaps(plan).items():
+        name = "Placa OFF" if index == -1 else checks[index]["name"]
+        errors.append(ValidationIssue(f"{name}: {len(missing)} amostra(s) ausente(s) na foto salva.",
+            missing, () if index == -1 else (index,),
+            "Use Recuperar amostras das fotos salvas e confirme os estados e o alinhamento."))
     for m in masks:
         detail = calibration_details(plan, m)
         if detail["status"] != "ready" and m["id"] not in (hybrid or {}):
