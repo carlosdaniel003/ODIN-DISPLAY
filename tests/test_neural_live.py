@@ -9,7 +9,7 @@ from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
 from odin_display.expert_registry import ExpertRegistry
-from odin_display.neural_contract import BT_SPEC, USB_SPEC, FM_SPEC
+from odin_display.neural_contract import BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
 from odin_display.neural_inference import experimental_prediction
 
@@ -55,7 +55,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.now=10.
         self.snapshot=Mock(return_value=(1,self.image,self.now))
         self.registry=Mock(wraps=ExpertRegistry())
-        self.registry.available_checks=("HI", "BT", "USB", "FM")
+        self.registry.available_checks=("HI", "BT", "USB", "FM", "AUX")
         self.predictor=Mock(input_size=(200,660))
         self.registry.load.return_value=self.predictor
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
@@ -192,7 +192,7 @@ class NeuralLiveTests(unittest.TestCase):
 
     def test_real_worker_runs_outside_gui_thread(self):
         registry=Mock(wraps=ExpertRegistry())
-        registry.available_checks=("HI", "BT", "USB", "FM")
+        registry.available_checks=("HI", "BT", "USB", "FM", "AUX")
         gui=threading.get_ident()
         thread_ids=[]
         def load(check):
@@ -220,8 +220,8 @@ class NeuralLiveTests(unittest.TestCase):
         finally:
             real.close()
 
-    def advance_to_usb(self, bt, usb, fm=None):
-        models={"HI":self.predictor,"BT":bt,"USB":usb,"FM":fm}
+    def advance_to_usb(self, bt, usb, fm=None, aux=None):
+        models={"HI":self.predictor,"BT":bt,"USB":usb,"FM":fm,"AUX":aux}
         self.registry.load.side_effect=models.__getitem__
         self.start_and_read()
         for token in (3,4):
@@ -259,9 +259,9 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.panel.bars["USB"].format(),"—")
         self.assertEqual(self.registry.load.call_count,2)
 
-    def advance_to_fm(self, bt, usb, fm):
+    def advance_to_fm(self, bt, usb, fm, aux=None):
         usb.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=USB_SPEC)
-        self.advance_to_usb(bt,usb,fm)
+        self.advance_to_usb(bt,usb,fm,aux)
         self.frame(10)
         self.live.sample()
         self.executor.finish()
@@ -283,11 +283,8 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(usb.predict.call_count,3)
         self.assertEqual(self.registry.load.call_count,3)
 
-    def test_full_sequence_only_after_stability_and_fresh_frames(self):
-        bt=Mock(input_size=(200,660))
-        usb=Mock(input_size=(200,660))
-        fm=Mock(input_size=(200,660))
-        self.advance_to_fm(bt,usb,fm)
+    def advance_to_aux(self, bt, usb, fm, aux):
+        self.advance_to_fm(bt,usb,fm,aux)
         self.frame(14)
         self.live.sample()
         self.executor.finish()
@@ -316,19 +313,79 @@ class NeuralLiveTests(unittest.TestCase):
             self.executor.finish()
             self.live.sample()
         self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
-        self.assertEqual(self.panel.result.text(),"FM IDENTIFICADO")
-        self.assertEqual(self.panel.progress.text(),"HI CONFIRMADO | BT CONFIRMADO | USB CONFIRMADO | FM CONFIRMADO")
+        self.assertEqual(self.live.sequence.current,"AUX")
+        self.assertEqual(self.panel.result.text(),"FM CONFIRMADO — AGUARDANDO AUX")
+        self.assertEqual(self.panel.bars["AUX"].format(),"—")
         self.assertEqual(fm.predict.call_count,7)
         self.assertEqual(usb.predict.call_count,3)
+        self.assertEqual(self.registry.load.call_count,4)
+
+    def test_full_sequence_only_after_stability_and_fresh_frames(self):
+        bt=Mock(input_size=(200,660))
+        usb=Mock(input_size=(200,660))
+        fm=Mock(input_size=(200,660))
+        aux=Mock(input_size=(200,660))
+        self.advance_to_aux(bt,usb,fm,aux)
         self.frame(22)
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(fm.predict.call_count,8)
-        self.live.start(after_token=22)
+        aux.predict.assert_not_called()
+        self.assertEqual(self.registry.load.call_args.args,("AUX",))
+        for token,scores,message in (
+            (23,(.01,.97,.01,.01),"AGUARDANDO AUX"),
+            (24,(.01,.01,.97,.01),"INDÍCIO DE DEFEITO"),
+            (25,(.01,.01,.01,.97),"DISPLAY APAGADO — AGUARDANDO AUX"),
+            (26,(.4,.3,.2,.1),"CLASSIFICAÇÃO INCERTA")):
+            self.now+=.11
+            aux.predict.return_value=experimental_prediction(scores,5,spec=AUX_SPEC)
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            self.assertEqual(self.panel.result.text(),message)
+            self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
+        aux.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=AUX_SPEC)
+        for token in (27,28,29):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<29:
+                self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM","AUX"))
+        self.assertEqual(self.panel.result.text(),"AUX IDENTIFICADO")
+        self.assertEqual(self.panel.progress.text(),"HI CONFIRMADO | BT CONFIRMADO | USB CONFIRMADO | FM CONFIRMADO | AUX CONFIRMADO")
+        self.assertEqual(aux.predict.call_count,7)
+        self.assertEqual(fm.predict.call_count,7)
+        self.frame(30)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(aux.predict.call_count,8)
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM","AUX"))
+        self.live.start(after_token=30)
         self.assertEqual(self.live.sequence.confirmed,())
         self.assertEqual(self.panel.check_label.text(),"HI")
-        self.assertEqual(self.registry.load.call_count,4)
+        self.assertEqual(self.registry.load.call_count,5)
+
+    def test_missing_aux_blocks_without_fallback(self):
+        bt=Mock(input_size=(200,660))
+        usb=Mock(input_size=(200,660))
+        fm=Mock(input_size=(200,660))
+        self.advance_to_aux(bt,usb,fm,None)
+        self.registry.load.side_effect=ValueError("AUX ausente")
+        self.frame(22)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.current,"AUX")
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
+        self.assertFalse(self.live.timer.isActive())
+        self.assertIn("AUX ausente",self.panel.result.text())
+        self.assertIn("AUX V1",self.panel.model_status.text())
+        self.assertEqual(fm.predict.call_count,7)
 
     def test_missing_fm_blocks_without_fallback(self):
         bt=Mock(input_size=(200,660))

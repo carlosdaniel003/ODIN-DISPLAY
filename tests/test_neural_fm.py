@@ -43,7 +43,7 @@ class FMTests(unittest.TestCase):
             self.assertNotEqual(spec.output_dir, FM_SPEC.output_dir)
         self.assertEqual(FM_SPEC.output_dir,"reports/fm_v1")
         self.assertEqual(FM_SPEC.model_filename,"fm_expert.pt")
-        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM"))
+        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM","AUX"))
 
     def test_cli_requires_goal(self):
         argv=["--epochs","100"]

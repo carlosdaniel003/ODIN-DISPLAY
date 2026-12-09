@@ -41,7 +41,7 @@ class USBTests(unittest.TestCase):
         self.assertEqual(label_for("01_OK_USB", spec=BT_SPEC),1)
         self.assertEqual(len({s.architecture for s in (HI_SPEC,BT_SPEC,USB_SPEC)}),3)
         self.assertEqual(len({s.output_dir for s in (HI_SPEC,BT_SPEC,USB_SPEC)}),3)
-        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM"))
+        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM","AUX"))
 
     def test_cli_uses_usb_spec_and_requires_goal(self):
         argv=["--epochs","100"]
