@@ -1,8 +1,8 @@
 # Arquitetura — migração neural
 
-## Fluxo ativo — migração etapa 1
+## Fluxo ativo — migração etapas 1 e 2
 
-main.py → window.MainWindow → CameraSession e LivePreview, perfil de câmera existente e recorte nativo via judgment_image. expert_registry.ExpertRegistry registra apenas HI e carrega HiPredictor sob demanda; o diálogo neural existente usa snapshot recente de geometria inalterada, sem receita ou motor de julgamento. Carga de pesos não ocorre na abertura da câmera. Falhas não acionam fallback. A interface transitória mantém o teste separado e não emite veredito. Nenhum timer adicional nesta etapa. Os módulos abaixo relativos ao motor anterior são mantidos como legado inativo, sem importação na janela principal; a limpeza física ficará para etapa autorizada posterior. Dados e preferências legados não são lidos nem alterados. A interface final e análise contínua ainda não foram implantadas.
+main.py → window.MainWindow → CameraSession e LivePreview, perfil de câmera existente e recorte nativo via judgment_image. expert_registry.ExpertRegistry registra apenas HI e carrega HiPredictor sob demanda; o diálogo neural existente usa snapshot recente de geometria inalterada, sem receita ou motor de julgamento. Carga de pesos não ocorre na abertura da câmera. Falhas não acionam fallback. A interface transitória mantém o teste separado e não emite veredito. Nenhum timer adicional nesta etapa. Os módulos abaixo relativos ao motor anterior são mantidos como legado inativo, sem importação na janela principal; a limpeza física ficará para etapa autorizada posterior. Dados e preferências legados não são lidos nem alterados. Na etapa 2, neural_contract.py concentra classes/arquitetura/limiar sem importar OpenCV ou PyTorch; neural_result_panel.py é projeção Qt compartilhada pela janela principal e diagnóstico, sem timer ou acesso a frames. Janela apresenta HI fixo, estado e pontuações vazias durante a transição; diálogo mantém análise manual. Câmera à esquerda, painel à direita, botão de teste provisório. Análise contínua permanece desativada até etapa 3.
 
 ## Arquitetura histórica — etapas 1 a 3
 

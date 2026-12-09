@@ -73,11 +73,11 @@ class NeuralInferenceTests(unittest.TestCase):
             dialog.sample()
             dialog.sample()
             self.assertEqual(predictor.predict.call_count,1)
-            self.assertEqual(dialog.result.text(),"HI IDENTIFICADO")
+            self.assertEqual(dialog.reading.result.text(),"HI IDENTIFICADO")
             snapshot.return_value=None
             dialog.sample()
-            self.assertEqual(dialog.bars["HI"].format(),"—")
-            self.assertNotIn("HI IDENTIFICADO",dialog.result.text())
+            self.assertEqual(dialog.reading.bars["HI"].format(),"—")
+            self.assertNotIn("HI IDENTIFICADO",dialog.reading.result.text())
         finally:
             dialog.reject()
 
@@ -94,8 +94,8 @@ class NeuralInferenceTests(unittest.TestCase):
             predictor.predict.side_effect=ValueError("geometry")
             dialog.sample()
             self.assertFalse(dialog.timer.isActive())
-            self.assertEqual(dialog.bars["HI"].format(),"—")
-            self.assertIn("geometry",dialog.result.text())
+            self.assertEqual(dialog.reading.bars["HI"].format(),"—")
+            self.assertIn("geometry",dialog.reading.result.text())
         finally:
             dialog.reject()
 
@@ -114,8 +114,8 @@ class NeuralInferenceTests(unittest.TestCase):
             dialog.show()
             dialog.timer.stop()
             dialog.sample()
-            self.assertEqual(dialog.result.text(),"PLACA DESLIGADA")
-            self.assertEqual(dialog.bars["OFF"].format(),"97.00%")
+            self.assertEqual(dialog.reading.result.text(),"PLACA DESLIGADA")
+            self.assertEqual(dialog.reading.bars["OFF"].format(),"97.00%")
             self.assertEqual(dialog._history[-1]["label"],"OFF")
         finally:
             dialog.reject()

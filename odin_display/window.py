@@ -13,6 +13,7 @@ from .camera_settings import CameraSettingsDialog
 from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .expert_registry import ExpertRegistry
+from .neural_result_panel import NeuralResultPanel
 from PyQt6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
@@ -63,7 +64,7 @@ class MainWindow(QMainWindow):
         brand_box = QVBoxLayout()
         brand = QLabel("ODIN  |  DISPLAY")
         brand.setObjectName("brand")
-        subtitle = QLabel("VISÃO COMPUTACIONAL  /  CÂMERA AO VIVO")
+        subtitle = QLabel("INSPEÇÃO NEURAL  /  MODO EXPERIMENTAL")
         subtitle.setObjectName("subtitle")
         brand_box.addWidget(brand)
         brand_box.addWidget(subtitle)
@@ -78,7 +79,7 @@ class MainWindow(QMainWindow):
         self.open_button.setEnabled(False)
         self.combo.currentIndexChanged.connect(self._selection_changed)
         self.open_button.clicked.connect(self._open_selected)
-        refresh = QPushButton("Atualizar")
+        refresh = QPushButton("Atualizar câmeras")
         refresh.clicked.connect(self.refresh)
         exit_button = QPushButton("Sair")
         exit_button.clicked.connect(self.close)
@@ -107,15 +108,6 @@ class MainWindow(QMainWindow):
             tools.addWidget(button)
         tools.addStretch()
         layout.addLayout(tools)
-        neural_tools = QHBoxLayout()
-        self.neural_button = QPushButton(f"Teste neural {self.experts.active_check}")
-        self.neural_button.setToolTip("Diagnóstico neural experimental — sem aprovação de placa")
-        self.neural_button.clicked.connect(self._open_neural_test)
-        self.neural_button.setEnabled(False)
-        self._camera_buttons += (self.neural_button,)
-        neural_tools.addWidget(self.neural_button)
-        neural_tools.addStretch()
-        layout.addLayout(neural_tools)
 
         viewport = QWidget()
         self.stack = QStackedLayout(viewport)
@@ -133,8 +125,23 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.placeholder)
         self.camera_heading = QLabel("CÂMERA AO VIVO")
         self.camera_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
-        layout.addWidget(self.camera_heading)
-        layout.addWidget(viewport, 1)
+        camera_panel = QVBoxLayout()
+        camera_panel.addWidget(self.camera_heading)
+        camera_panel.addWidget(viewport, 1)
+        self.neural_panel = NeuralResultPanel(self.experts.active_check)
+        self.neural_panel.setMinimumWidth(300)
+        self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
+        self.neural_button = QPushButton(f"Teste neural {self.experts.active_check}")
+        self.neural_button.setToolTip("Teste manual temporário; análise contínua será ativada na próxima etapa")
+        self.neural_button.clicked.connect(self._open_neural_test)
+        self.neural_button.setEnabled(False)
+        self._camera_buttons += (self.neural_button,)
+        self.neural_panel.layout_body.addWidget(self.neural_button)
+        workspace = QHBoxLayout()
+        workspace.setSpacing(16)
+        workspace.addLayout(camera_panel, 3)
+        workspace.addWidget(self.neural_panel, 2)
+        layout.addLayout(workspace, 1)
 
         footer = QHBoxLayout()
         self.status = QLabel("Inicializando…")
@@ -218,6 +225,7 @@ class MainWindow(QMainWindow):
         self._cancel_roi()
         for button in self._camera_buttons:
             button.setEnabled(False)
+        self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
         self.status.setText(message)
         self.placeholder.setText(message)
         self.stack.setCurrentWidget(self.placeholder)
@@ -235,6 +243,11 @@ class MainWindow(QMainWindow):
         self._save_profile()
         for button in self._camera_buttons:
             button.setEnabled(True)
+        if self.video.selecting:
+            self.photo_button.setEnabled(False)
+            self.neural_button.setEnabled(False)
+        self.neural_panel.clear_reading(
+            "AJUSTANDO RECORTE" if self.video.selecting else "ANÁLISE CONTÍNUA PENDENTE")
         self.stack.setCurrentWidget(self.video)
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
@@ -313,6 +326,7 @@ class MainWindow(QMainWindow):
         self.roi_button.setText("Cancelar recorte")
         self.photo_button.setEnabled(False)
         self.neural_button.setEnabled(False)
+        self.neural_panel.clear_reading("AJUSTANDO RECORTE")
         self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
 
     def _cancel_roi(self):
@@ -322,6 +336,8 @@ class MainWindow(QMainWindow):
             active = bool(self.camera.active_id)
             self.photo_button.setEnabled(active)
             self.neural_button.setEnabled(active)
+            self.neural_panel.clear_reading(
+                "ANÁLISE CONTÍNUA PENDENTE" if active else "AGUARDANDO CÂMERA")
             self.status.setText("Seleção de recorte encerrada")
 
     def _apply_roi(self, roi):

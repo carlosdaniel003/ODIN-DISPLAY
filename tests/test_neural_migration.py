@@ -96,3 +96,22 @@ class NeuralMigrationTests(unittest.TestCase):
         imported={node.module.split(".")[-1] for node in ast.walk(tree)
                   if isinstance(node,ast.ImportFrom) and node.module}
         self.assertFalse(forbidden & imported)
+
+    def test_main_panel_has_fixed_hi_and_no_fabricated_scores(self):
+        panel=self.window.neural_panel
+        self.assertEqual(panel.check_label.text(),"HI")
+        self.assertIn("NÃO CARREGADO",panel.model_status.text())
+        self.assertEqual(panel.result.text(),"AGUARDANDO CÂMERA")
+        self.assertEqual(tuple(panel.bars),("HI","OUTRO_OK","DEFEITO","OFF"))
+        self.assertTrue(all(bar.format()=="—" for bar in panel.bars.values()))
+        self.assertEqual(panel.timing.text(),"Inferência: —")
+
+    def test_camera_ready_does_not_start_model(self):
+        with patch.object(self.window.experts,"load_active") as load:
+            self.window._show_frame(660,200,1)
+            load.assert_not_called()
+        self.assertEqual(self.window.neural_panel.result.text(),"ANÁLISE CONTÍNUA PENDENTE")
+        self.assertTrue(self.window.neural_button.isEnabled())
+        self.window._show_status("Câmera desconectada")
+        self.assertEqual(self.window.neural_panel.result.text(),"AGUARDANDO CÂMERA")
+        self.assertFalse(self.window.neural_button.isEnabled())

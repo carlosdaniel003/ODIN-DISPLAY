@@ -7,9 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-CLASSES = ("HI", "OUTRO_OK", "DEFEITO", "OFF")
-ARCHITECTURE = "HiExpertV2"
-DISPLAY_THRESHOLD = .90
+from .neural_contract import ARCHITECTURE, CLASSES, DISPLAY_THRESHOLD
 
 
 def label_for(folder):
