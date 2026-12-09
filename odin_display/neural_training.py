@@ -8,7 +8,19 @@ from .neural_contract import HI_SPEC, DISPLAY_THRESHOLD
 from .neural_dataset import scan, validate_training
 
 
-def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_SPEC):
+def balanced_order(labels, rng, classes):
+    """Equal expected class exposure without modifying the source dataset."""
+    import numpy as np
+    labels = np.asarray(labels)
+    per_class = (len(labels)+len(classes)-1)//len(classes)
+    groups = [rng.choice(np.flatnonzero(labels==i),size=per_class,replace=True)
+              for i in range(len(classes))]
+    # Interleave classes, shuffle within each group of four.
+    return np.concatenate([rng.permutation(row) for row in np.stack(groups,axis=1)])
+
+
+def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_SPEC,
+          balanced=False):
     validate_training(audit, spec=spec)
     if epochs < 1 or batch_size < 1 or output.exists():
         raise ValueError("Use epochs/batch positivos e pasta de saída nova.")
@@ -24,7 +36,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_S
     optimizer = torch.optim.AdamW(model.parameters(),lr=.002)
     counts = Counter(s.label for s in unique)
     weights = torch.tensor([len(unique)/(len(classes)*counts[i]) for i in range(len(classes))],dtype=torch.float32)
-    criterion = torch.nn.CrossEntropyLoss(weight=weights)
+    criterion = torch.nn.CrossEntropyLoss(weight=None if balanced else weights)
     # Full unique acervo each epoch. Duplicates are audited but not multiplied.
     inputs = torch.stack([tensor(s.pixels) for s in unique])
     labels = torch.tensor([s.label for s in unique])
@@ -33,7 +45,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_S
     consecutive = 0
     for epoch in range(1,epochs+1):
         model.train()
-        order = rng.permutation(len(unique))
+        order = balanced_order(labels.numpy(),rng,classes) if balanced else rng.permutation(len(unique))
         total_loss = 0.
         for start in range(0,len(order),batch_size):
             idx = order[start:start+batch_size]
@@ -56,7 +68,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_S
             best_state = {k:v.detach().clone() for k,v in model.state_dict().items()}
         perfect = all(x==1. for x in per_class)
         consecutive = consecutive+1 if perfect and min_score>=DISPLAY_THRESHOLD else 0
-        record = {"epoch":epoch,"loss":round(total_loss/len(unique),6),
+        record = {"epoch":epoch,"loss":round(total_loss/len(order),6),
                   "class_training_accuracy":dict(zip(classes,per_class)),
                   "minimum_true_class_score":round(min_score,6)}
         history.append(record)
@@ -88,6 +100,7 @@ def train(samples, unique, audit, output, epochs, seed, batch_size, *, spec=HI_S
     report = {"schema":spec.report_schema,"experimental_only":True,"evaluation":"training_resubstitution",
               "independent_test":False,"production_approved":False,"seed":seed,
               "best_epoch":best_epoch,"epochs_run":len(history),"audit":audit,
+              "training_sampling":"balanced_classes" if balanced else "full_unique_weighted",
               "classes":list(classes),"folders":dict(folders),"confusion_matrix":confusion,
               "all_folders_100_percent":all(r["accuracy"]==1. for r in folders.values()),
               "all_folders_display_100_percent":all(r["display_accuracy"]==1. for r in folders.values()),
