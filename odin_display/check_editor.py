@@ -204,10 +204,11 @@ class CheckEditor(QDialog):
 
     def _save_configuration(self):
         if reference_gaps(self.plan):
-            if QMessageBox.question(self, "Amostras pendentes",
-                    "Existem fotos salvas com amostras ausentes. Recuperar agora sem novas capturas? "
-                    "Se optar por não recuperar, o rascunho será salvo, mas a inspeção ficará bloqueada.")
-                    == QMessageBox.StandardButton.Yes:
+            answer = QMessageBox.question(
+                self, "Amostras pendentes",
+                "Existem fotos salvas com amostras ausentes. Recuperar agora sem novas capturas? "
+                "Se optar por não recuperar, o rascunho será salvo, mas a inspeção ficará bloqueada.")
+            if answer == QMessageBox.StandardButton.Yes:
                 self._recover_saved_samples()
         self.accept()
 
