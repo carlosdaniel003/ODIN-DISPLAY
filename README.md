@@ -251,3 +251,14 @@ Testes:
 ```
 
 O banco não é versionado. Não há treino ou mudança no julgamento; etiquetas automáticas dependem da geometria e referências atuais, não comprovam correção física. A próxima etapa exige OK.
+
+## Aprendizado por segmentos — etapa 3: ODIN SEGMENT V1
+
+Com ODIN e anotador fechados, após gerar anotações de todo o dataset:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_training.py" -v
+.\.venv\Scripts\python.exe -m odin_display.train_segments --epochs 150 --output reports/segment_v1
+```
+
+Não exige anotação/revisão manual. Abre banco SQLite somente leitura, valida cada recorte e revisão atual, recusa anotações ausentes/desatualizadas e conflitos, deduplica V. Treina CNN local compartilhada sobre janelas nativas 64×64 em posições nominais, com 30 logits independentes (Sigmoid), BCE mascarada e balanceamento de estados conhecidos. Não utiliza a pasta, modo, CHECK, estados esperados ou leitura geométrica como entrada neural. Preserva coordenadas anotadas no banco para futura etapa de localização; V1 aprende estados, não contornos ou novas posições físicas. CPU, seed 42, batch 4, limite de 150 épocas ou cinco perfeitas nos rótulos conhecidos. Métricas de reaplicação ao treino, com limiar experimental >=90% aceso, <=10% apagado e intermediário INCERTO. Reporta suporte aceso/apagado por segmento e estado ausente (sem inferir capacidade comprovada). Retorno 0: todos os estados conhecidos corretos e cobertura dos dois estados em cada segmento; 1: meta ou cobertura não atingida, candidato salvo; 2: erro técnico. Saída nova reports/segment_v1/segment_model.pt e report.json; para repetir, use outro diretório novo reports/segment_v2 etc. A versão de arquitetura continua OdinSegmentV1. Nenhum peso anterior é sobrescrito ou ativado. Sem auditoria independente nesta etapa, sem modificação dos cinco especialistas, câmera ou julgamento. Envie report.json antes de autorizar etapa 4.
