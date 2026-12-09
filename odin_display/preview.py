@@ -65,7 +65,7 @@ class LivePreview(QWidget):
                 sx, sy = fitted.width()/image.width(), fitted.height()/image.height()
                 painter.save()
                 painter.setClipRect(fitted)
-                for region in self._detail.regions:
+                for index, region in enumerate(self._detail.regions, 1):
                     color = QColor("#fbbf24" if region.kind == "missing" else "#f87171")
                     fill = QColor(color)
                     fill.setAlpha(55)
@@ -73,7 +73,29 @@ class LivePreview(QWidget):
                     painter.setBrush(fill)
                     rect = QRectF(fitted.x()+region.x*sx, fitted.y()+region.y*sy,
                                   region.width*sx, region.height*sy)
-                    painter.drawRect(rect.adjusted(-3,-3,3,3))
+                    # Keep tiny segments visible even on a reduced preview.
+                    width, height = max(16.,rect.width()+8), max(16.,rect.height()+8)
+                    marked = QRectF(rect.center().x()-width/2,rect.center().y()-height/2,
+                                    width,height).intersected(fitted)
+                    painter.setPen(QPen(QColor("#020617"), 7))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawRect(marked)
+                    painter.setPen(QPen(color, 3))
+                    painter.setBrush(fill)
+                    painter.drawRect(marked)
+                    painter.setPen(QPen(color))
+                    label = f"{index} {'FALTA' if region.kind == 'missing' else 'EXTRA'}"
+                    font = painter.font()
+                    font.setBold(True)
+                    font.setPixelSize(14)
+                    painter.setFont(font)
+                    tw = painter.fontMetrics().horizontalAdvance(label)+10
+                    tx = max(fitted.left(),min(marked.left(),fitted.right()-tw))
+                    ty = marked.top()-22 if marked.top()-22 >= fitted.top() else marked.bottom()+2
+                    ty = min(ty,fitted.bottom()-20)
+                    tag = QRectF(tx,ty,tw,20)
+                    painter.fillRect(tag,QColor("#020617"))
+                    painter.drawText(tag,Qt.AlignmentFlag.AlignCenter,label)
                 painter.restore()
             return
         image = self.camera.latest_image() if self.camera else None

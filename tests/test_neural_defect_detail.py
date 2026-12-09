@@ -50,3 +50,33 @@ class DefectDetailTests(unittest.TestCase):
         self.assertFalse(compare(pattern(),[]).regions)
         self.assertFalse(compare(np.zeros((200,660),np.uint8),[("OK.png",pattern())]).regions)
         self.assertFalse(compare(pattern(),[("wrong.png",np.zeros((80,80),np.uint8))]).regions)
+
+    def test_missing_segment_after_small_translation(self):
+        reference = pattern()
+        actual = reference.copy()
+        actual[60:72,110:155] = 12
+        actual = np.roll(actual,6,axis=1)
+        result = compare(actual,[("OK.png",reference)])
+        self.assertEqual(len(result.regions),1)
+        region = result.regions[0]
+        self.assertEqual((region.kind,region.x,region.y),("missing",116,60))
+
+    def test_common_defect_survives_reference_variations(self):
+        reference = pattern()
+        actual = reference.copy()
+        actual[60:72,110:155] = 12
+        a,b = reference.copy(),reference.copy()
+        a[100:104,110:120] = 220
+        b[100:104,250:260] = 220
+        result = compare(actual,[("A.png",a),("B.png",b)])
+        self.assertEqual(len(result.regions),1)
+        region = result.regions[0]
+        self.assertEqual((region.kind,region.x,region.y),("missing",110,60))
+        self.assertEqual(result.reference_count,2)
+        self.assertIsNotNone(result.distance)
+
+    def test_report_explains_incompatible_references(self):
+        result = compare(pattern(),[("wrong.png",np.zeros((80,80),np.uint8))])
+        self.assertEqual(result.reference_count,0)
+        self.assertIsNone(result.distance)
+        self.assertIn("utilizável",result.message)

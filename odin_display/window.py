@@ -230,12 +230,17 @@ class MainWindow(QMainWindow):
             self.defect_detail_label.hide()
             return
         text = detail.message
+        if detail.reference_count:
+            text += f"\nReferências OK utilizáveis: {detail.reference_count}"
+        if detail.distance is not None:
+            text += f" | Divergência óptica mínima: {detail.distance:.1%}"
+        if detail.reference:
+            text += f"\nReferência mais próxima: {detail.reference}"
         if detail.regions:
             missing = sum(r.kind == "missing" for r in detail.regions)
             extra = sum(r.kind == "extra" for r in detail.regions)
             text += (f"\nAMARELO — possível segmento apagado indevidamente ({missing})"
-                     f"\nVERMELHO — possível segmento aceso indevidamente ({extra})"
-                     f"\nReferência: {detail.reference}")
+                     f"\nVERMELHO — possível segmento aceso indevidamente ({extra})")
         self.defect_detail_label.setText(text)
         self.defect_detail_label.show()
 

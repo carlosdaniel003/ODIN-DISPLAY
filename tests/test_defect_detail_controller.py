@@ -48,3 +48,25 @@ class DefectDetailControllerTests(unittest.TestCase):
         self.future.set_exception(RuntimeError("broken"))
         self.controller.poll()
         self.assertIn("falha",self.results[-1].message)
+
+    def test_preview_draws_both_colors_on_frozen_frame(self):
+        from PyQt6.QtGui import QColor
+        from odin_display.defect_detail import Region
+        from odin_display.preview import LivePreview
+        preview=LivePreview()
+        self.addCleanup(preview.close)
+        preview.resize(660,200)
+        image=QImage(660,200,QImage.Format.Format_RGB888)
+        image.fill(QColor("#000000"))
+        preview.set_frozen_frame(image)
+        preview.set_defect_detail(Detail("diagnóstico",(
+            Region("missing",100,60,40,12),
+            Region("extra",200,100,40,12))))
+        rendered=preview.grab().toImage()
+        scale=rendered.devicePixelRatio()
+        # Sample the center of each horizontal border, away from text.
+        self.assertEqual(rendered.pixelColor(round(120*scale),round(56*scale)).name(),"#fbbf24")
+        self.assertEqual(rendered.pixelColor(round(220*scale),round(96*scale)).name(),"#f87171")
+        self.assertEqual(preview._frozen_frame,image)
+        preview.set_frozen_frame(None)
+        self.assertIsNone(preview._detail)
