@@ -8,6 +8,7 @@ LABELS = {
     "HI": ("HI IDENTIFICADO", "#4ade80"),
     "BLUETOOTH": ("BLUETOOTH IDENTIFICADO", "#4ade80"),
     "USB": ("USB IDENTIFICADO", "#4ade80"),
+    "FM": ("FM IDENTIFICADO", "#4ade80"),
     "OUTRO_OK": ("AGUARDANDO HI", "#94a3b8"),
     "DEFEITO": ("INDÍCIO DE DEFEITO", "#f87171"),
     "OFF": ("PLACA DESLIGADA", "#67e8f9"),

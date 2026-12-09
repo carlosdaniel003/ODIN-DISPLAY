@@ -49,9 +49,9 @@ class NeuralMigrationTests(unittest.TestCase):
         self.assertEqual(self.settings.value("inspection/legacy"),"preserve")
         self.assertTrue(self.settings.value("fixture/enabled", type=bool))
 
-    def test_hi_bt_usb_registered_and_lazy_load(self):
+    def test_hi_bt_usb_fm_registered_and_lazy_load(self):
         registry = ExpertRegistry()
-        self.assertEqual(registry.available_checks, ("HI","BT","USB"))
+        self.assertEqual(registry.available_checks, ("HI","BT","USB","FM"))
         self.assertEqual(registry.initial_check,"HI")
         predictor=object()
         with patch("odin_display.neural_inference.HiPredictor", return_value=predictor) as factory:
@@ -62,6 +62,9 @@ class NeuralMigrationTests(unittest.TestCase):
             factory.assert_called_once_with()
         with patch("odin_display.neural_inference.UsbPredictor", return_value=predictor) as factory:
             self.assertIs(registry.load("USB"), predictor)
+            factory.assert_called_once_with()
+        with patch("odin_display.neural_inference.FmPredictor", return_value=predictor) as factory:
+            self.assertIs(registry.load("FM"), predictor)
             factory.assert_called_once_with()
         with patch("odin_display.neural_inference.HiPredictor", side_effect=ValueError("missing")):
             with self.assertRaisesRegex(ValueError,"missing"):

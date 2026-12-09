@@ -27,7 +27,7 @@ class FMTests(unittest.TestCase):
                               ("02_NG_FM",220), ("02_NG_BT",200), ("02_NG_USB",240)):
             self.write(root, folder, value)
 
-    def test_labels_and_runtime_preserved(self):
+    def test_labels_and_runtime_order(self):
         expected = {"01_OK_FM":0, "01_ok_fm":0, "01_OK_HI":1,
                     "01_OK_BT":1, "01_OK_USB":1, "01_OK_AUX":1,
                     "01_OK_OTHER":1, "01_OK_OFF":3, "02_NG_FM":2,
@@ -43,7 +43,7 @@ class FMTests(unittest.TestCase):
             self.assertNotEqual(spec.output_dir, FM_SPEC.output_dir)
         self.assertEqual(FM_SPEC.output_dir,"reports/fm_v1")
         self.assertEqual(FM_SPEC.model_filename,"fm_expert.pt")
-        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB"))
+        self.assertEqual(ExpertRegistry().available_checks, ("HI","BT","USB","FM"))
 
     def test_cli_requires_goal(self):
         argv=["--epochs","100"]
@@ -108,3 +108,39 @@ class FMTests(unittest.TestCase):
                 self.assertFalse((output/spec.model_filename).exists())
             self.assertEqual(main(argv),2)
             self.assertEqual(path.read_bytes(),before)
+
+    def test_active_fm_path_and_label(self):
+        from odin_display.expert_registry import MODEL_NAMES
+        from odin_display.neural_inference import DEFAULT_FM_MODEL, ExpertPredictor
+        self.assertEqual(MODEL_NAMES["FM"],"FM V1")
+        self.assertEqual(DEFAULT_FM_MODEL,Path(__file__).resolve().parents[1]/
+                         "reports"/"fm_v1"/"fm_expert.pt")
+        with patch.object(ExpertPredictor,"__init__",return_value=None) as init:
+            ExpertRegistry().load("FM")
+            init.assert_called_once_with(DEFAULT_FM_MODEL,spec=FM_SPEC)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"),"optional PyTorch")
+    def test_fm_predictor_checkpoint_isolation(self):
+        import torch
+        from PyQt6.QtGui import QImage, QColor
+        from odin_display.neural_model import DisplayExpert
+        from odin_display.neural_inference import HiPredictor, BtPredictor, UsbPredictor, FmPredictor
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"expert.pt"
+            model=DisplayExpert()
+            image=QImage(80,24,QImage.Format.Format_RGB888)
+            image.fill(QColor(0,0,0))
+            for spec in (HI_SPEC,BT_SPEC,USB_SPEC,FM_SPEC):
+                torch.save({"architecture":spec.architecture,"classes":spec.classes,
+                            "state_dict":model.state_dict(),"input_size":[24,80],
+                            "experimental_only":True},path)
+                if spec==FM_SPEC:
+                    result=FmPredictor(path).predict(image)
+                    self.assertEqual(len(result.scores),4)
+                    self.assertIn(result.label,(*FM_SPEC.classes,"INCERTO"))
+                    for other in (HiPredictor,BtPredictor,UsbPredictor):
+                        with self.assertRaises(ValueError):
+                            other(path)
+                else:
+                    with self.assertRaisesRegex(ValueError,"FM V1"):
+                        FmPredictor(path)
