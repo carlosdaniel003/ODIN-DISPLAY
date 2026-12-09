@@ -116,3 +116,7 @@ class NeuralMigrationTests(unittest.TestCase):
         self.window._show_status("Câmera desconectada")
         self.assertEqual(self.window.neural_panel.result.text(),"AGUARDANDO CÂMERA")
         self.assertFalse(self.window.neural_live.timer.isActive())
+
+    def test_no_legacy_preview_review_state(self):
+        self.assertFalse(hasattr(self.window.video, "set_review_frame"))
+        self.assertFalse(hasattr(self.window.video, "_review_frame"))

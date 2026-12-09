@@ -1,4 +1,4 @@
-"""Experimental HI prediction, independent of the inspection state machine."""
+"""Experimental HI V2 prediction using native display crops."""
 from dataclasses import dataclass
 from pathlib import Path
 import math

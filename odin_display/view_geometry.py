@@ -57,6 +57,6 @@ def selection_roi(selection, fitted, size):
 
 
 def judgment_image(image, rotation, roi):
-    """Return original-resolution pixels for future inspection, never UI pixels."""
+    """Return original-resolution pixels for neural analysis, never UI pixels."""
     oriented = orient(image, rotation)
     return oriented.copy(pixel_roi(oriented.size(), roi))

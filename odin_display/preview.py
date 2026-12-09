@@ -19,14 +19,7 @@ class LivePreview(QWidget):
         self._start = self._end = None
         self._fitted = QRectF()
         self._size = None
-        self._review_frame = None
-        self._review_failures = ()
         self.setMinimumSize(100, 100)
-
-    def set_review_frame(self,image,failures=()):
-        self._review_frame = image
-        self._review_failures = tuple(failures) if image is not None else ()
-        self.update()
 
     def begin_selection(self):
         self.selecting = True
@@ -45,21 +38,6 @@ class LivePreview(QWidget):
         painter.fillRect(self.rect(), QColor("#020617"))
         self._fitted = QRectF()
         self._size = None
-        if not self.selecting and self._review_frame is not None:
-            image = self._review_frame
-            fitted = fit_rect(image.size(), QRectF(self.rect()))
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawImage(fitted,image)
-            painter.save()
-            painter.setClipRect(fitted)
-            painter.setPen(QPen(QColor("#ff1744"),3,Qt.PenStyle.DashLine))
-            for mask in self._review_failures:
-                x,y,w,h = mask.roi
-                rect = QRectF(fitted.x()+x*fitted.width(),fitted.y()+y*fitted.height(),
-                              w*fitted.width(),h*fitted.height())
-                painter.drawRect(rect.adjusted(-2,-2,2,2))
-            painter.restore()
-            return
         image = self.camera.latest_image() if self.camera else None
         if image is None:
             return

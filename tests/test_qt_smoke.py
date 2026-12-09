@@ -1,14 +1,13 @@
 """Check the PyQt6 integration without opening any physical camera."""
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication
 
 from odin_display.window import MainWindow
-from odin_display.check_editor import CheckEditor
 
 
 class QtSmokeTests(unittest.TestCase):
@@ -31,20 +30,6 @@ class QtSmokeTests(unittest.TestCase):
                 window.close()
                 self.app.processEvents()
 
-    def test_save_configuration_offers_recovery_only_for_gaps(self):
-        for gaps, answer, expected in (
-            ({}, QMessageBox.StandardButton.No, 0),
-            ({0: ("MASK_013",)}, QMessageBox.StandardButton.Yes, 1),
-            ({0: ("MASK_013",)}, QMessageBox.StandardButton.No, 0),
-        ):
-            with self.subTest(gaps=gaps, answer=answer):
-                editor = Mock()
-                with patch("odin_display.check_editor.reference_gaps", return_value=gaps), \
-                     patch("odin_display.check_editor.QMessageBox.question", return_value=answer) as question:
-                    CheckEditor._save_configuration(editor)
-                self.assertEqual(question.call_count, int(bool(gaps)))
-                self.assertEqual(editor._recover_saved_samples.call_count, expected)
-                editor.accept.assert_called_once_with()
 
 
 if __name__ == "__main__":

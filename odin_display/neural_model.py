@@ -1,4 +1,4 @@
-"""Small experimental CNN shared by training and opt-in neural testing."""
+"""Small experimental CNN shared by training and live neural inference."""
 import cv2
 import numpy as np
 import torch
