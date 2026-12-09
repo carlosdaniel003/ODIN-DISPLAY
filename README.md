@@ -262,3 +262,14 @@ Com ODIN e anotador fechados, após gerar anotações de todo o dataset:
 ```
 
 Não exige anotação/revisão manual. Abre banco SQLite somente leitura, valida cada recorte e revisão atual, recusa anotações ausentes/desatualizadas e conflitos, deduplica V. Treina CNN local compartilhada sobre janelas nativas 64×64 em posições nominais, com 30 logits independentes (Sigmoid), BCE mascarada e balanceamento de estados conhecidos. Não utiliza a pasta, modo, CHECK, estados esperados ou leitura geométrica como entrada neural. Preserva coordenadas anotadas no banco para futura etapa de localização; V1 aprende estados, não contornos ou novas posições físicas. CPU, seed 42, batch 4, limite de 150 épocas ou cinco perfeitas nos rótulos conhecidos. Métricas de reaplicação ao treino, com limiar experimental >=90% aceso, <=10% apagado e intermediário INCERTO. Reporta suporte aceso/apagado por segmento e estado ausente (sem inferir capacidade comprovada). Retorno 0: todos os estados conhecidos corretos e cobertura dos dois estados em cada segmento; 1: meta ou cobertura não atingida, candidato salvo; 2: erro técnico. Saída nova reports/segment_v1/segment_model.pt e report.json; para repetir, use outro diretório novo reports/segment_v2 etc. A versão de arquitetura continua OdinSegmentV1. Nenhum peso anterior é sobrescrito ou ativado. Sem auditoria independente nesta etapa, sem modificação dos cinco especialistas, câmera ou julgamento. Envie report.json antes de autorizar etapa 4.
+
+## Aprendizado por segmentos — etapa 4: auditoria do checkpoint
+
+Com ODIN e anotador fechados:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_audit.py" -v
+.\.venv\Scripts\python.exe -m odin_display.audit_segments --model-dir reports/segment_v1 --report "reports/segment_audit/audit_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+Audita checkpoint e relatório originais, hashes, metadados e revisões do banco; recusa fotos/revisões alteradas. Carrega weights_only CPU com contrato estrito; reproduz as previsões individuais com batch 1, cinco aquecimentos e três repetições (84 inferências medidas no acervo de 28 fotos). Registra latência de tensor V em memória + inferência + sigmoid e extração dos scores, excluindo captura, PNG, Qt e interface. Relata divergências numéricas com tolerância 1e-4, mudanças de estado, estados incertos, pontuações próximas do limiar e métricas por segmento/pasta. Pares observado/esperado conhecidos são analisados apenas para conferir os estados faltantes/extras anotados; não há julgamento do modo. Retorno 0: meta completa; 1: alguma meta/cobertura não atingida (incluindo ausência de exemplos acesos de 1A/1B), relatório salvo; 2: falha técnica. Nenhuma revisão manual ou retreinamento; não sobrescreve pesos, dados ou relatórios. Regressão do treino, não validação independente. Envie relatório antes de autorizar etapa 5.
