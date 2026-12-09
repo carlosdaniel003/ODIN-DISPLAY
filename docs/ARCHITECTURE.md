@@ -16,7 +16,7 @@ main.py → MainWindow → CameraSession / LivePreview → recorte nativo → Ne
 
 ### Neural
 
-- neural_contract.py: contratos HI V2, BT V1 e USB V1, cada um com quatro classes, limiar de exibição comum de 90%.
+- neural_contract.py: contratos HI V2, BT V1 e USB (arquitetura UsbExpertV1, pesos V2), cada um com quatro classes, limiar de exibição comum de 90%.
 - expert_registry.py: HI, BT e USB registrados em ordem fixa; carregamento tardio. neural_sequence.py: confirmação visual temporal e progresso, sem veredito.
 - neural_model.py: CNN compartilhada com treino, quatro convoluções, pooling adaptativo e saída de quatro classes. V=max(RGB)/255.
 - neural_inference.py: checkpoint local experimental, weights_only, CPU, validação de arquitetura/classes/tamanho/pesos finitos; eval/inference_mode, sem redimensionar.
@@ -43,6 +43,6 @@ neural_contract.py define ExpertSpec imutável para HI_SPEC e BT_SPEC, com alias
 
 ExpertPredictor valida spec específica; HiPredictor/BtPredictor/UsbPredictor preservam arquivos e classes independentes. NeuralSequence pura exige três frames distintos e 200 ms de evidência observada, lacuna <=500 ms. Controlador GUI mantém cache de modelos por CHECK, job único com geração e identidade do especialista. Avanço HI→BT→USB invalida leitura e exige frame novo; carregamento não classifica frame anterior. Perda/pausa/F2 reinicia sequência. Painel reutiliza as quatro barras e troca rótulos do CHECK; OFF no BT indica display apagado, sem reinício ou confirmação. Após BT, USB é o especialista ativo; USB confirmada permanece monitorada até reinício explícito ou perda/ajustes. Sem julgamento final. Nenhuma segunda câmera, fila ou inferência simultânea dos especialistas.
 
-## Especialista USB V1 — treino offline
+## Especialista USB — treino offline e ativação V2
 
-USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 e saída reports/usb_v1/usb_expert.pt. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. Treinamento e pesos HI/BT permanecem inalterados. UsbPredictor e registro USB ativados na sequência HI → BT → USB; validação física pendente.
+USB_SPEC em neural_contract.py declara alvo 01_OK_USB, classes USB/OUTRO_OK/DEFEITO/OFF, arquitetura UsbExpertV1 (schema odin-usb-expert-v1) e caminho ativo reports/usb_v2/usb_expert.pt. A V1 permanece em reports/usb_v1, sem fallback automático. O diretório da V2 é também o default protegido de treino; futuras versões devem usar saída nova explícita. train_usb.py é entrada fina do motor compartilhado neural_training.py, com exclusão de _ORIGINAL e exigência da meta por pasta. Reutiliza o carregador e a CNN existentes sem alterações. Treinamento e pesos HI/BT permanecem inalterados. UsbPredictor e registro USB ativados na sequência HI → BT → USB; validação física pendente.

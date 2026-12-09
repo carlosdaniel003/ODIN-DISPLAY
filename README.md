@@ -1,6 +1,6 @@
 # ODIN DISPLAY
 
-Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V1. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
+Sistema desktop de inspeção neural experimental de displays, independente do ODIN anterior. PyQt6, Qt Multimedia, NumPy, OpenCV headless e PyTorch CPU. Sequência neural fixa HI V2 → BT V1 → USB V2. Sem configuração de CHECKS, máscaras, receita fotométrica, suporte ou julgamento final de placa.
 
 ## Executar no Windows
 
@@ -21,7 +21,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-neural.txt --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Copie o checkpoint USB V1 para `reports/usb_v1/usb_expert.pt`, o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
+Copie o checkpoint USB V2 para `reports/usb_v2/usb_expert.pt`, o checkpoint BT V1 para `reports/bt_v1/bt_expert.pt` e o checkpoint HI V2 treinado para `reports/hi_v2/hi_expert.pt` e seu relatório para `reports/hi_v2/report.json`, ou treine conforme abaixo. Não copie pesos para o Git. No VS Code, selecione o interpretador .venv e use o perfil ODIN DISPLAY. PyQt6 usa GPLv3 ou licença comercial; verifique licenciamento antes de distribuir software proprietário.
 
 ## Operação
 
@@ -96,13 +96,13 @@ Saída nova reports/bt_v1/bt_expert.pt (BtExpertV1) e report.json. Alvo: 100% da
 
 HI, BT e USB exigem três leituras consecutivas distintas da classe esperada, com intervalo observado mínimo de 200 ms e lacuna máxima de 500 ms. Após HI confirmado, somente BT analisa frames novos. OFF em BT aparece DISPLAY APAGADO — AGUARDANDO BT (piscada pode ser normal); outros estados não confirmam. Quando BT confirma, somente USB passa a analisar frames novos. OFF em USB também é hipótese visual de display apagado, não prova elétrica. Após USB confirmada, o painel mantém HI, BT e USB confirmados como evidência visual histórica e continua mostrando leituras USB, sem OK/NG final. F2 reinicia em HI para nova placa; ajustes/perda de frames também reiniciam. OFF não comprova retirada ou alimentação. Pesos carregados sob demanda e reutilizados; falta de qualquer modelo bloqueia o CHECK, sem fallback. Validação física de piscadas, transições e defeitos ainda necessária.
 
-## Treinamento USB V1 (offline)
+## Treinamento USB (offline)
 
 Reutilize o dataset de recortes PNG. O especialista USB possui quatro classes: 01_OK_USB = USB; 01_OK_OFF = OFF; demais 01_OK_* = OUTRO_OK; todas 02_NG_* = DEFEITO, inclusive 02_NG_USB. Ignora PNGs _ORIGINAL e usa a mesma CNN e motor de treinamento de HI/BT, com pesos independentes.
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.train_usb --audit
-.\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v1
+.\.venv\Scripts\python.exe -m odin_display.train_usb --epochs 100 --output reports/usb_v2
 ```
 
-Saída: reports/usb_v1/usb_expert.pt (UsbExpertV1) e report.json. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.
+Saída V2: reports/usb_v2/usb_expert.pt (contrato UsbExpertV1) e report.json. A V2 já treinada é ativa; preserve a V1 em reports/usb_v1. O identificador de arquitetura e schema do relatório permanecem os mesmos porque as camadas não mudaram. Para um treino futuro autorizado, use outro diretório novo (por exemplo reports/usb_v3), não sobrescreva a V2. Falta de V2 bloqueia USB sem fallback. Meta: 100% das imagens de cada pasta classificadas corretamente com score >=90%; parada após cinco épocas consecutivas cumprindo a meta. Se não atingir, salva o melhor checkpoint experimental e retorna 1; erro de execução retorna 2. Não sobrescreve arquivos. A avaliação é reaplicação ao acervo, não teste independente. USB está integrado após BT; não é necessário retreinar o checkpoint existente.

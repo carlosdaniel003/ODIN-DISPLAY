@@ -18,7 +18,7 @@ BT_SPEC = ExpertSpec("01_OK_BT", ("BLUETOOTH", "OUTRO_OK", "DEFEITO", "OFF"),
                      "BtExpertV1", "odin-bt-expert-v1", "reports/bt_v1", "bt_expert.pt")
 
 USB_SPEC = ExpertSpec("01_OK_USB", ("USB", "OUTRO_OK", "DEFEITO", "OFF"),
-                      "UsbExpertV1", "odin-usb-expert-v1", "reports/usb_v1", "usb_expert.pt")
+                      "UsbExpertV1", "odin-usb-expert-v1", "reports/usb_v2", "usb_expert.pt")
 
 # Existing HI runtime and reports retain their exact contract.
 CLASSES = HI_SPEC.classes

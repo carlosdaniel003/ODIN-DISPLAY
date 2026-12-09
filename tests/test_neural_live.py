@@ -303,7 +303,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
         self.assertFalse(self.live.timer.isActive())
         self.assertIn("USB ausente",self.panel.result.text())
-        self.assertIn("USB V1",self.panel.model_status.text())
+        self.assertIn("USB V2",self.panel.model_status.text())
         self.assertEqual(self.predictor.predict.call_count,3)
         self.assertEqual(bt.predict.call_count,4)
 

@@ -1,4 +1,4 @@
-"""Train USB V1 offline without changing the active HI → BT sequence."""
+"""Train USB offline with the shared architecture; use a new output directory."""
 from .neural_contract import USB_SPEC
 from .neural_training import main as train_main
 
