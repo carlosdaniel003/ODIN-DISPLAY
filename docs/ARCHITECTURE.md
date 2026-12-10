@@ -93,7 +93,7 @@ Ajuste etapa 3: seleção automática padrão quando --review ausente. screen_ca
 
 ## Aprendizado por segmentos — interface experimental
 
-segment_annotation.py mantém catálogo de recortes reais e rascunhos por foto em memória, retângulos nativos, estado observado/esperado ternário e origem da sugestão. Reusa geometria e diagnóstico exclusivamente como sugestões editáveis. segment_annotation_canvas.py projeta coordenadas em letterbox e emite seleção/desenho; segment_annotation_dialog.py coordena edição, navegação e confirmação temporária. MainWindow abre módulo offline via QProcess separado, sem pausar/reiniciar ciclo ou acessar câmera/pesos no processo filho. A etapa 1 era exclusivamente em memória; persistência autorizada na etapa 2 abaixo. Sem treinamento ou integração.
+segment_annotation.py mantém catálogo de recortes reais e rascunhos por foto em memória, retângulos nativos, estado observado/esperado ternário e origem da sugestão. Reusa geometria e diagnóstico exclusivamente como sugestões editáveis. segment_annotation_canvas.py projeta coordenadas em letterbox e emite seleção/desenho; segment_annotation_dialog.py coordena edição, navegação e confirmação temporária. O módulo offline é aberto pela CLI em processo separado, sem acessar câmera/pesos da inspeção. A etapa 1 era exclusivamente em memória; persistência autorizada na etapa 2 abaixo. Sem treinamento ou integração.
 
 ## Aprendizado por segmentos — persistência local e geração automática
 
@@ -138,3 +138,7 @@ display_patterns.py reúne padrões semânticos fixos e numerais FM; check_segme
 ## Visão neural dos segmentos (apresentação)
 
 SegmentValidation carrega o vetor observado já inferido. SegmentView é snapshot imutável de token/estados/NG e divergências; NeuralLiveController emite somente após validação de geração e frescor, limpa junto à leitura e preserva NG durante monitoramento OFF. SegmentViewPanel pinta esquema compacto abaixo da câmera sem inferência, exibe contagens e token, distingue ausência de leitura de estado incerto. Detail.observed opcional transporta leitura V3 já feita do recorte congelado mesmo se registro posterior falhar; MainWindow aplica somente diagnóstico vigente ao snapshot congelado. Relatório óptico v2 preserva contrato. Nenhum novo trabalho neural, alteração de política ou novos dados. Prévia ao vivo pode estar à frente do último frame analisado; token explícito.
+
+## Simplificação visual da barra de operação
+
+MainWindow mantém configuração, rotação horária de 90° e fotografia. CameraSettingsDialog encaminha ações de recorte/imagem inteira e troca explícita de câmera após fechar; sem câmera ativa, a configuração oferece seleção dos candidatos da política existente. A seleção automática e reconexão continuam em refresh. Não permite troca de dispositivo ou geometria durante NG. Anotação permanece via CLI offline; fechamento normal/Alt+F4 mantém closeEvent.

@@ -10,7 +10,7 @@ from .focus_policy import normalize_focus
 
 
 class CameraSettingsDialog(QDialog):
-    def __init__(self, camera, apply_format, focus, rotation, roi, parent=None):
+    def __init__(self, camera, apply_format, focus, rotation, roi, parent=None, *, selecting=False):
         super().__init__(parent)
         self.setWindowTitle("Configurações da câmera")
         self.resize(640, 660)
@@ -18,6 +18,7 @@ class CameraSettingsDialog(QDialog):
         self.apply_format = apply_format
         self.focus = normalize_focus(focus)
         self.changed = False
+        self.action = None
         layout = QVBoxLayout(self)
         self.preview = LivePreview()
         self.preview.camera = camera
@@ -26,6 +27,14 @@ class CameraSettingsDialog(QDialog):
         self.preview.setMinimumHeight(140)
         self.preview.setMaximumHeight(230)
         layout.addWidget(self.preview)
+        geometry = QHBoxLayout()
+        for label, action in (("Cancelar recorte" if selecting else "Selecionar recorte", "select_roi"),
+                              ("Imagem inteira", "reset_roi"),
+                              ("Trocar câmera", "choose_camera")):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, value=action: self._finish_action(value))
+            geometry.addWidget(button)
+        layout.addLayout(geometry)
         camera.frame_changed.connect(self.preview.update)
         self.finished.connect(self._disconnect_preview)
         form = QFormLayout()
@@ -114,6 +123,10 @@ class CameraSettingsDialog(QDialog):
         close = QPushButton("Salvar foco e fechar")
         close.clicked.connect(self.accept)
         layout.addWidget(close)
+
+    def _finish_action(self, action):
+        self.action = action
+        self.accept()
 
     @staticmethod
     def _backend_text(values):

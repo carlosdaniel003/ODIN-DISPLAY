@@ -1,7 +1,6 @@
 """Full-screen operator interface and composition."""
-from PyQt6.QtCore import QSettings, Qt, QTimer, QProcess
-import sys
-from PyQt6.QtGui import QKeySequence, QShortcut
+from PyQt6.QtCore import QSettings, Qt, QTimer, QPointF
+from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut
 from datetime import datetime
 from pathlib import Path
 import hashlib
@@ -19,7 +18,7 @@ from .segment_view_panel import SegmentViewPanel
 from .neural_live import NeuralLiveController
 from .defect_detail_controller import DefectDetailController
 from PyQt6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+    QHBoxLayout, QInputDialog, QLabel, QMainWindow, QPushButton,
     QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
 )
 
@@ -40,6 +39,19 @@ QPushButton#open { background: #075985; border-color: #0ea5e9; }
 QPushButton#open:hover { background: #0369a1; }
 QComboBox QAbstractItemView { background: #17263a; selection-background-color: #075985; }
 """
+
+
+def rotation_icon():
+    pixmap = QPixmap(24, 24)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#e2e8f0"), 2, Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.drawArc(4, 4, 16, 16, 30 * 16, 290 * 16)
+    painter.drawPolyline(QPolygonF([QPointF(20, 3), QPointF(20, 8), QPointF(15, 8)]))
+    painter.end()
+    return QIcon(pixmap)
 
 
 class MainWindow(QMainWindow):
@@ -75,45 +87,25 @@ class MainWindow(QMainWindow):
         brand_box.addWidget(subtitle)
         header.addLayout(brand_box)
         header.addStretch()
-        self.combo = QComboBox()
-        self.combo.setMinimumContentsLength(16)
-        self.combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.combo.setToolTip("Selecione a câmera USB externa")
-        self.open_button = QPushButton("Abrir câmera")
-        self.open_button.setObjectName("open")
-        self.open_button.setEnabled(False)
-        self.combo.currentIndexChanged.connect(self._selection_changed)
-        self.open_button.clicked.connect(self._open_selected)
-        refresh = QPushButton("Atualizar câmeras")
-        refresh.clicked.connect(self.refresh)
-        exit_button = QPushButton("Sair")
-        exit_button.clicked.connect(self.close)
-        for widget in (self.combo, self.open_button, refresh, exit_button):
-            header.addWidget(widget)
         layout.addLayout(header)
 
         tools = QHBoxLayout()
         self.config_button = QPushButton("Configurações da câmera")
         self.config_button.clicked.connect(self._configure)
-        self.rotate_left = QPushButton("Girar −90°")
-        self.rotate_left.clicked.connect(lambda: self._rotate(-90))
-        self.rotate_right = QPushButton("Girar +90°")
-        self.rotate_right.clicked.connect(lambda: self._rotate(90))
-        self.roi_button = QPushButton("Selecionar recorte")
-        self.roi_button.clicked.connect(self._select_roi)
-        self.reset_button = QPushButton("Imagem inteira")
-        self.reset_button.clicked.connect(self._reset_roi)
+        self.rotate_button = QPushButton()
+        self.rotate_button.setIcon(rotation_icon())
+        self.rotate_button.setAccessibleName("Girar imagem 90°")
+        self.rotate_button.setToolTip("Girar imagem 90° no sentido horário (redefine o recorte)")
+        self.rotate_button.clicked.connect(lambda: self._rotate(90))
         self.photo_button = QPushButton("Tirar foto")
         self.photo_button.setObjectName("open")
         self.photo_button.clicked.connect(self._take_photo)
-        self._camera_buttons = (self.config_button, self.rotate_left, self.rotate_right,
-                                self.roi_button, self.reset_button, self.photo_button)
+        self._camera_buttons = (self.rotate_button, self.photo_button)
+        self.config_button.setEnabled(True)
+        tools.addWidget(self.config_button)
         for button in self._camera_buttons:
             button.setEnabled(False)
             tools.addWidget(button)
-        self.annotation_button = QPushButton("Treinamento de segmentos")
-        self.annotation_button.clicked.connect(self._open_annotations)
-        tools.addWidget(self.annotation_button)
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -186,14 +178,6 @@ class MainWindow(QMainWindow):
         self._shortcuts.append(restart)
         QTimer.singleShot(0, self.refresh)
 
-    def _open_annotations(self):
-        root = Path(__file__).resolve().parents[1]
-        started, _ = QProcess.startDetached(sys.executable,
-            ["-m", "odin_display.segment_annotation_dialog"], str(root))
-        if not started:
-            QMessageBox.warning(self,"Treinamento de segmentos",
-                                "Não foi possível abrir a interface offline.")
-
     def refresh(self):
         if self._closing:
             return
@@ -210,22 +194,14 @@ class MainWindow(QMainWindow):
         target = None
         if not active:
             target = choose(devices, saved, self._desktop)
-        selection = active or (target.id if target else None)
-        self.combo.blockSignals(True)
-        self.combo.clear()
-        self.combo.addItem("Selecionar câmera USB", None)
-        for device in self._listed:
-            self.combo.addItem(f"{device.name} — {classify(device).value}", device.id)
-        index = self.combo.findData(selection) if selection else 0
-        self.combo.setCurrentIndex(max(0, index))
-        self.combo.blockSignals(False)
-        self._selection_changed()
+        if not active:
+            self.config_button.setEnabled(True)
         if active:
             return
         if target:
             self._start(target.id)
         elif self._listed:
-            self._show_status("Selecione a câmera USB externa e clique em Abrir câmera.")
+            self._show_status("Selecione a câmera USB externa em Configurações da câmera.")
         else:
             self._show_status("Aguardando câmera USB externa. Conecte o dispositivo.")
 
@@ -236,7 +212,7 @@ class MainWindow(QMainWindow):
         self.camera_heading.setText("IMAGEM CONGELADA — NG" if frozen else "CÂMERA AO VIVO")
         for button in self._camera_buttons:
             button.setEnabled(not frozen and bool(self.camera.active_id))
-        self._selection_changed()
+        self.config_button.setEnabled(not frozen or not self.camera.active_id)
         if frozen:
             self.stack.setCurrentWidget(self.video)
 
@@ -263,14 +239,27 @@ class MainWindow(QMainWindow):
         self.defect_detail_label.setText(text)
         self.defect_detail_label.show()
 
-    def _selection_changed(self):
-        device_id = self.combo.currentData()
-        self.open_button.setEnabled(bool(device_id) and
-            (not self.video.is_frozen or device_id == self._profile_id))
-
-    def _open_selected(self):
-        device_id = self.combo.currentData()
-        if not device_id or not any(d.id == device_id for d in self._listed):
+    def _choose_camera(self):
+        eligible = [d for d in self._listed
+                    if not self.video.is_frozen or d.id == self._profile_id]
+        if not eligible:
+            QMessageBox.information(self, "Configurações da câmera",
+                                    "Nenhuma câmera elegível disponível.")
+            return
+        labels = [f"{i + 1}. {d.name} — {classify(d).value}"
+                  for i, d in enumerate(eligible)]
+        current = next((i for i, d in enumerate(eligible)
+                        if d.id == self.camera.active_id), 0)
+        label, accepted = QInputDialog.getItem(
+            self, "Configurações da câmera", "Selecione a câmera USB externa:",
+            labels, current, False)
+        if not accepted:
+            return
+        device_id = eligible[labels.index(label)].id
+        if not any(d.id == device_id for d in candidates(self.camera.devices())):
+            self.refresh()
+            return
+        if self.video.is_frozen and device_id != self._profile_id:
             return
         self._settings.setValue("camera/preferred_id", device_id)
         self._start(device_id)
@@ -290,6 +279,7 @@ class MainWindow(QMainWindow):
         self._cancel_roi()
         for button in self._camera_buttons:
             button.setEnabled(False)
+        self.config_button.setEnabled(not self.camera.active_id)
         self.neural_live.pause("AGUARDANDO CÂMERA")
         self.status.setText(message)
         self.placeholder.setText(message)
@@ -308,6 +298,7 @@ class MainWindow(QMainWindow):
         self._save_profile()
         for button in self._camera_buttons:
             button.setEnabled(not self.video.is_frozen)
+        self.config_button.setEnabled(not self.video.is_frozen)
         if self.video.selecting:
             self.photo_button.setEnabled(False)
             self.neural_live.pause("AJUSTANDO RECORTE")
@@ -321,7 +312,7 @@ class MainWindow(QMainWindow):
 
     def _no_frame(self):
         self.camera.close()
-        self._show_status("Sem imagem da câmera. Verifique a conexão e tente abrir novamente.")
+        self._show_status("Sem imagem da câmera. Verifique a conexão e acesse Configurações da câmera.")
 
     def _toggle_fullscreen(self):
         if self.video.selecting:
@@ -395,7 +386,6 @@ class MainWindow(QMainWindow):
             self._cancel_roi()
             return
         self.video.begin_selection()
-        self.roi_button.setText("Cancelar recorte")
         self.photo_button.setEnabled(False)
         self.neural_live.pause("AJUSTANDO RECORTE")
         self.status.setText("Arraste o retângulo na imagem inteira. ESC ou botão direito cancela.")
@@ -403,7 +393,6 @@ class MainWindow(QMainWindow):
     def _cancel_roi(self):
         if self.video.selecting:
             self.video.end_selection()
-            self.roi_button.setText("Selecionar recorte")
             active = bool(self.camera.active_id)
             self.photo_button.setEnabled(active)
             self._resume_neural()
@@ -434,16 +423,21 @@ class MainWindow(QMainWindow):
             self.neural_live.pause("AGUARDANDO CÂMERA")
 
     def _configure(self):
-        if self.video.is_frozen or not self.camera.active_id:
+        if not self.camera.active_id:
+            self._choose_camera()
+            return
+        if self.video.is_frozen:
             return
         device_id = self.camera.active_id
         pending = []
         self._camera_dialog_open = True
         self.neural_live.pause("AJUSTANDO CÂMERA")
         dialog = None
+        action = None
         try:
             dialog = CameraSettingsDialog(self.camera, pending.append, self._focus,
-                                          self.video.rotation, self.video.roi, self)
+                                          self.video.rotation, self.video.roi, self,
+                                          selecting=self.video.selecting)
             dialog.exec()
             if self.camera.active_id != device_id:
                 return
@@ -453,11 +447,18 @@ class MainWindow(QMainWindow):
                 self._update_focus_target()
             if pending:
                 self._apply_format(pending[-1])
+            action = dialog.action
         finally:
             if dialog is not None:
                 dialog.deleteLater()
             self._camera_dialog_open = False
             self._resume_neural()
+        if action == "select_roi":
+            self._select_roi()
+        elif action == "reset_roi":
+            self._reset_roi()
+        elif action == "choose_camera":
+            self._choose_camera()
 
     def _apply_format(self, key):
         device_id = self.camera.active_id

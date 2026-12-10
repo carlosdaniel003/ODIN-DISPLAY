@@ -25,10 +25,10 @@ Copie os checkpoints validados AUX V2 para `reports/aux_v2/aux_expert.pt`, FM V2
 
 ## Operação
 
-- Câmera USB externa selecionada por identidade Qt, sem sondar índices OpenCV. Dispositivo ambíguo exige escolha explícita; câmera integrada/virtual conhecida não é selecionada. O indício de desktop sem bateria não comprova câmera externa.
+- Câmera USB externa selecionada por identidade Qt, sem sondar índices OpenCV. Dispositivo ambíguo exige escolha explícita em Configurações da câmera; câmera integrada/virtual conhecida não é selecionada. O indício de desktop sem bateria não comprova câmera externa.
 - Configurações de câmera: formato anunciado pelo driver, foco e exposição quando suportados. Preferência de foco e formato persistem por dispositivo; exposição é da sessão atual. Foco Windows KS atua apenas no dispositivo selecionado, sem segundo stream; faixa/valor não são inventados. A prévia permite ajustar foco; confirme nitidez fisicamente.
-- Rotação e ROI normalizada persistem por câmera; girar redefine ROI. Selecionar recorte usa imagem inteira, ESC ou botão direito cancela. Imagem inteira redefine recorte. Mantenha o recorte nativo exigido pelo checkpoint (660 × 200 no modelo atual).
-- Tirar foto congela o mesmo frame e salva PNG ORIGINAL (inteiro sem rotação adicional) e RECORTE (orientado, nativo, sem sobreposição). ESC/F11 alterna tela cheia; Sair libera câmera.
+- Rotação e ROI normalizada persistem por câmera; o ícone gira 90° no sentido horário e redefine ROI. Em Configurações da câmera, Selecionar recorte fecha o diálogo e usa imagem inteira; ESC ou botão direito cancela. Imagem inteira redefine recorte. Mantenha o recorte nativo exigido pelo checkpoint (660 × 200 no modelo atual).
+- Tirar foto congela o mesmo frame e salva PNG ORIGINAL (inteiro sem rotação adicional) e RECORTE (orientado, nativo, sem sobreposição). ESC/F11 alterna tela cheia; fechar a janela (Alt+F4) libera câmera.
 - A HI V3 inicia automaticamente após frame recente, fora da GUI, um trabalhador, timer de 100 ms, até 10 análises/s em condições favoráveis, sem fila. Ajustes de câmera/recorte/foto pausam análise; retoma com frame novo. Resultados com mais de 500 ms desde recepção ou de geração anterior não são publicados. Recorte incompatível, modelo ausente ou falha bloqueiam a classificação sem fallback. O processo pode aguardar tarefa CPU corrente ao sair.
 
 | Classe | Mensagem |
@@ -224,7 +224,7 @@ O treino exige triagem dos candidatos, hashes ativos/manifesto compatíveis e pr
 
 ## Aprendizado por segmentos — etapa 1: interface de anotação
 
-Botão Treinamento de segmentos abre uma janela independente do ODIN ao vivo. Preferir executar com inspeção fechada:
+A janela de anotação é independente do ODIN ao vivo e é aberta pela CLI, sem botão na interface principal. Preferir executar com inspeção fechada:
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.segment_annotation_dialog
@@ -238,7 +238,7 @@ Lista recortes PNG rotulados do dataset real, sem ORIGINAL, em resolução 660×
 
 ## Aprendizado por segmentos — etapa 2: geração e armazenamento automático
 
-Abra Treinamento de segmentos e clique **Gerar anotações de todo o dataset**. Nenhuma confirmação individual é necessária. Gera e salva todos os recortes rotulados compatíveis em reports/segment_annotations/annotations.sqlite3, recupera ao reabrir e preserva correções existentes ao repetir a geração. Fotos novas/substituídas recebem identidade própria; fotos originais não são alteradas. Marcações incertas permanecem desconhecidas, e OFF automático só recebe estados apagados se for foto rotulada OFF inteiramente escura (V máximo <=130), sem considerar as posições nominais como registradas. Estado SALVA não equivale a revisão humana; REV é confirmação explícita opcional. Correções e desfazer são gravados como novas revisões, sem apagar histórico. Relatório generation_*.json na mesma pasta informa contagens e erros. Alternativamente, com ODIN fechado:
+Abra o anotador pela CLI acima e clique **Gerar anotações de todo o dataset**. Nenhuma confirmação individual é necessária. Gera e salva todos os recortes rotulados compatíveis em reports/segment_annotations/annotations.sqlite3, recupera ao reabrir e preserva correções existentes ao repetir a geração. Fotos novas/substituídas recebem identidade própria; fotos originais não são alteradas. Marcações incertas permanecem desconhecidas, e OFF automático só recebe estados apagados se for foto rotulada OFF inteiramente escura (V máximo <=130), sem considerar as posições nominais como registradas. Estado SALVA não equivale a revisão humana; REV é confirmação explícita opcional. Correções e desfazer são gravados como novas revisões, sem apagar histórico. Relatório generation_*.json na mesma pasta informa contagens e erros. Alternativamente, com ODIN fechado:
 
 ```powershell
 .\.venv\Scripts\python.exe -m odin_display.segment_annotation_store
