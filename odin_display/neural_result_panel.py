@@ -3,6 +3,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                              QVBoxLayout)
 from .expert_registry import SPECS, MODEL_NAMES
+from .ui_theme import PANEL_STYLE
 
 LABELS = {
     "HI": ("HI IDENTIFICADO", "#4ade80"),
@@ -22,24 +23,26 @@ class NeuralResultPanel(QFrame):
     def __init__(self, check="HI", parent=None):
         super().__init__(parent)
         self.setObjectName("neuralPanel")
-        self.setStyleSheet("""
-            QFrame#neuralPanel { background:#101b2b; border:1px solid #34465d; border-radius:8px; }
+        self.setStyleSheet("QFrame#neuralPanel {" + PANEL_STYLE + "}" + """
             QFrame#neuralPanel QLabel { background:transparent; }
             QFrame#neuralPanel QProgressBar {
-                background:#243247; border:0; border-radius:4px;
+                background:#152d3e; border:1px solid #294957; border-radius:3px;
                 color:#e2e8f0; min-height:16px; max-height:16px;
                 text-align:center; font-size:11px;
             }
-            QFrame#neuralPanel QProgressBar::chunk { background:#367b92; border-radius:4px; }
+            QFrame#neuralPanel QProgressBar::chunk { background:#297b94; border-radius:2px; }
         """)
         self.layout_body = QVBoxLayout(self)
-        self.layout_body.setContentsMargins(18,16,18,16)
-        self.layout_body.setSpacing(12)
+        self.layout_body.setContentsMargins(10,9,10,9)
+        self.layout_body.setSpacing(6)
+        self.heading = QLabel("RESULTADO • INSPEÇÃO NEURAL")
+        self.heading.setStyleSheet("color:#64d4ed;font-size:13px;font-weight:700")
+        self.layout_body.addWidget(self.heading)
 
         self.event = QLabel()
         self.event.setWordWrap(True)
         self.event.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.event.setMinimumHeight(52)
+        self.event.setMinimumHeight(54)
         self.layout_body.addWidget(self.event)
         self.set_event("AGUARDANDO HI", "idle")
 
@@ -49,8 +52,10 @@ class NeuralResultPanel(QFrame):
         for i, name in enumerate(SPECS):
             card = QLabel()
             card.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            card.setWordWrap(True)
+            card.setWordWrap(False)
+            card.setMinimumHeight(46)
             checks.addWidget(card, i//3, i%3)
+            checks.setColumnStretch(i%3, 1)
             self.check_cards[name] = card
         self.layout_body.addLayout(checks)
 
@@ -58,7 +63,7 @@ class NeuralResultPanel(QFrame):
         title.setStyleSheet("color:#94a3b8;font-size:12px;font-weight:600")
         self.layout_body.addWidget(title)
         self.check_label = QLabel(check)
-        self.check_label.setStyleSheet("font-size:34px;font-weight:700;color:#67e8f9")
+        self.check_label.setStyleSheet("font-size:28px;font-weight:700;color:#67e8f9")
         self.layout_body.addWidget(self.check_label)
         self.model_status = QLabel(f"{MODEL_NAMES[check]} • MODELO NÃO CARREGADO")
         self.model_status.setWordWrap(True)
@@ -68,7 +73,7 @@ class NeuralResultPanel(QFrame):
         self.result = QLabel()
         self.result.setWordWrap(True)
         self.result.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.result.setMinimumHeight(64)
+        self.result.setMinimumHeight(50)
         self.layout_body.addWidget(self.result)
         self.check = check
         self.classes = SPECS[check].classes
@@ -99,10 +104,17 @@ class NeuralResultPanel(QFrame):
                       "não confirmação elétrica. OK/NG visual experimental. "
                       "F2 reinicia; NG aguarda OFF.")
         note.setWordWrap(True)
-        note.setStyleSheet("color:#94a3b8;font-size:12px")
+        note.setStyleSheet("color:#9bb2c1;font-size:11px")
         self.layout_body.addWidget(note)
         self.set_check(check)
         self.clear_reading("SEM LEITURA")
+
+    def set_compact(self, compact):
+        self.layout_body.setSpacing(5 if compact else 9)
+        margin = 9 if compact else 13
+        self.layout_body.setContentsMargins(margin, margin, margin, margin)
+        self.check_label.setStyleSheet(
+            f"font-size:{26 if compact else 32}px;font-weight:700;color:#67e8f9")
 
     def set_check(self, check, confirmed=(), *, rejected=False):
         if check != self.check:
@@ -126,7 +138,7 @@ class NeuralResultPanel(QFrame):
                 state, color, background = "PENDENTE", "#94a3b8", "#17263a"
             text = f"{name}\n{state}"
             style = (f"color:{color};background:{background};border:1px solid {color};"
-                     "border-radius:6px;padding:6px;font-size:12px;font-weight:700")
+                     "border-radius:5px;padding:3px;font-size:12px;font-weight:700")
             if card.text() != text:
                 card.setText(text)
             if card.styleSheet() != style:
@@ -140,7 +152,7 @@ class NeuralResultPanel(QFrame):
                              "NG":("#fca5a5","#401b24"),
                              "idle":("#67e8f9","#123247")}[state]
         style = (f"color:{color};background:{background};border:2px solid {color};"
-                 "border-radius:8px;padding:8px;font-size:17px;font-weight:700")
+                 "border-radius:5px;padding:5px;font-size:16px;font-weight:700")
         if self.event.text() != message:
             self.event.setText(message)
         if self.event.styleSheet() != style:
@@ -152,8 +164,8 @@ class NeuralResultPanel(QFrame):
     def _set_result(self, message, color=NEUTRAL):
         if self.result.text() != message:
             self.result.setText(message)
-        style = (f"font-size:20px;font-weight:700;color:{color};"
-                 "background:#0b1220;border:1px solid #34465d;border-radius:6px;padding:8px")
+        style = (f"font-size:17px;font-weight:700;color:{color};"
+                 "background:#07111c;border:1px solid #315e71;border-radius:5px;padding:5px")
         if self.result.styleSheet() != style:
             self.result.setStyleSheet(style)
 

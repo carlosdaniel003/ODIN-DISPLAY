@@ -142,3 +142,7 @@ SegmentValidation carrega o vetor observado já inferido. SegmentView é snapsho
 ## Simplificação visual da barra de operação
 
 MainWindow mantém configuração, rotação horária de 90° e fotografia. CameraSettingsDialog encaminha ações de recorte/imagem inteira e troca explícita de câmera após fechar; sem câmera ativa, a configuração oferece seleção dos candidatos da política existente. A seleção automática e reconexão continuam em refresh. Não permite troca de dispositivo ou geometria durante NG. Anotação permanece via CLI offline; fechamento normal/Alt+F4 mantém closeEvent.
+
+## Tema e layout responsivo
+
+ui_theme.py concentra o tema Qt; MainWindow adapta apenas a direção do QBoxLayout e espaçamentos pelo tamanho lógico da janela. QScrollArea preserva acesso aos painéis em janelas reduzidas; NeuralResultPanel reserva altura para duas linhas nos cartões e SegmentViewPanel ajusta apenas a altura do esquema. Nenhuma reconstrução de sessão, worker ou snapshot durante resize. Geometria da prévia e coordenadas de inspeção inalteradas.

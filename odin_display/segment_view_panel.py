@@ -4,6 +4,7 @@ from PyQt6.QtGui import QColor,QPainter,QPen,QFont
 from PyQt6.QtWidgets import QFrame,QLabel,QVBoxLayout,QWidget
 
 from .display_patterns import NAMES
+from .ui_theme import PANEL_STYLE, BACKGROUND
 
 COLORS={"on":("#166534","#bbf7d0"),"off":("#29384b","#cbd5e1"),
         "uncertain":("#92400e","#ffedd5"),"missing":("#fbbf24","#422006"),
@@ -32,7 +33,7 @@ class SegmentDiagram(QWidget):
     def paintEvent(self,event):
         painter=QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(),QColor("#0b1220"))
+        painter.fillRect(self.rect(),QColor(BACKGROUND))
         scale=min(self.width()/510,self.height()/122)
         painter.translate((self.width()-510*scale)/2,(self.height()-122*scale)/2)
         painter.scale(scale,scale)
@@ -60,8 +61,8 @@ class SegmentViewPanel(QFrame):
         super().__init__(parent)
         self.reading=None
         self.setObjectName("segmentView")
-        self.setStyleSheet("QFrame#segmentView {background:#101b2b;border:1px solid #34465d;"
-                           "border-radius:8px;} QFrame#segmentView QLabel {background:transparent;}")
+        self.setStyleSheet("QFrame#segmentView {" + PANEL_STYLE + "}"
+                           " QFrame#segmentView QLabel {background:transparent;}")
         layout=QVBoxLayout(self)
         layout.setContentsMargins(10,6,10,6)
         layout.setSpacing(4)
@@ -80,6 +81,10 @@ class SegmentViewPanel(QFrame):
         legend.setStyleSheet("color:#94a3b8;font-size:11px")
         layout.addWidget(legend)
         self.set_reading(None)
+
+    def set_compact(self, compact):
+        self.diagram.setMinimumHeight(90 if compact else 120)
+        self.diagram.setMaximumHeight(120 if compact else 190)
 
     def set_reading(self,reading):
         self.reading=reading

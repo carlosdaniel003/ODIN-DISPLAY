@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QPushButton
+from PyQt6.QtWidgets import QApplication, QPushButton, QBoxLayout
 
 from odin_display.window import MainWindow
 
@@ -59,6 +59,28 @@ class QtSmokeTests(unittest.TestCase):
                 with patch.object(window, "_choose_camera") as choose:
                     window.config_button.click()
                     choose.assert_called_once_with()
+            finally:
+                window.close()
+                self.app.processEvents()
+
+    def test_responsive_workspace_and_readable_check_cards(self):
+        with patch("odin_display.camera.CameraSession.devices", return_value=[]):
+            window = MainWindow()
+            try:
+                window.show()
+                window.neural_panel.set_check("BT", ("HI",), rejected=True)
+                window.neural_panel.set_event("PLACA REPROVADA — NG\\nAGUARDANDO DISPLAY APAGADO (OFF)", "NG")
+                for width, height in ((1920, 1080), (1366, 768), (1024, 600), (800, 600)):
+                    window.resize(width, height)
+                    self.app.processEvents()
+                    expected = (QBoxLayout.Direction.TopToBottom if window.width() < 940
+                                else QBoxLayout.Direction.LeftToRight)
+                    self.assertEqual(window.workspace.direction(), expected)
+                    for card in window.neural_panel.check_cards.values():
+                        self.assertGreaterEqual(card.height(), 2 * card.fontMetrics().lineSpacing() + 6)
+                    self.assertTrue(window.workspace_scroll.widgetResizable())
+                    self.assertEqual(window.neural_panel.check_cards["BT"].text(), "BT\\nREPROVADO")
+                    self.assertGreaterEqual(window.video.minimumHeight(), 100)
             finally:
                 window.close()
                 self.app.processEvents()

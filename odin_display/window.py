@@ -18,27 +18,15 @@ from .segment_view_panel import SegmentViewPanel
 from .neural_live import NeuralLiveController
 from .defect_detail_controller import DefectDetailController
 from PyQt6.QtWidgets import (
-    QHBoxLayout, QInputDialog, QLabel, QMainWindow, QPushButton,
-    QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
+    QBoxLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QPushButton,
+    QScrollArea, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget,
 )
 
 from .camera import CameraSession, desktop_hint
 from .camera_policy import candidates, choose, classify
 
 
-STYLE = """
-QMainWindow, QWidget { background: #0b1220; color: #e2e8f0; font-family: 'Segoe UI'; font-size: 14px; }
-QLabel#brand { font-size: 25px; font-weight: 700; letter-spacing: 1px; color: #f1f5f9; }
-QLabel#subtitle, QLabel#details { color: #94a3b8; font-size: 13px; }
-QLabel#status { color: #67e8f9; font-weight: 600; }
-QLabel#placeholder { background: #020617; color: #94a3b8; font-size: 20px; }
-QPushButton, QComboBox { background: #17263a; border: 1px solid #34465d; border-radius: 6px; padding: 9px 14px; }
-QPushButton:hover { background: #243b53; }
-QPushButton:disabled { color: #64748b; }
-QPushButton#open { background: #075985; border-color: #0ea5e9; }
-QPushButton#open:hover { background: #0369a1; }
-QComboBox QAbstractItemView { background: #17263a; selection-background-color: #075985; }
-"""
+from .ui_theme import STYLE
 
 
 def rotation_icon():
@@ -74,22 +62,33 @@ class MainWindow(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(24, 18, 24, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(8)
+        self._root_layout = layout
 
-        header = QHBoxLayout()
-        brand_box = QVBoxLayout()
-        brand = QLabel("ODIN  |  DISPLAY")
+        header_frame = QFrame()
+        header_frame.setObjectName("header")
+        header = QHBoxLayout(header_frame)
+        header.setContentsMargins(8, 4, 8, 5)
+        brand = QLabel('ODIN - <span style="color:#64d4ed">DISPLAY</span>')
         brand.setObjectName("brand")
-        subtitle = QLabel("INSPEÇÃO NEURAL  /  MODO EXPERIMENTAL")
+        subtitle = QLabel("OBSERVADOR DIGITAL INTELIGENTE  /  INSPEÇÃO NEURAL EXPERIMENTAL")
         subtitle.setObjectName("subtitle")
-        brand_box.addWidget(brand)
-        brand_box.addWidget(subtitle)
-        header.addLayout(brand_box)
-        header.addStretch()
-        layout.addLayout(header)
+        subtitle.setWordWrap(True)
+        header.addWidget(brand)
+        header.addWidget(subtitle, 1)
+        circuit = QFrame()
+        circuit.setMinimumWidth(0)
+        circuit.setFixedHeight(2)
+        circuit.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #102c3b,stop:1 #64d4ed);")
+        header.addWidget(circuit, 1)
+        layout.addWidget(header_frame)
 
-        tools = QHBoxLayout()
+        toolbar = QFrame()
+        toolbar.setObjectName("toolbar")
+        tools = QHBoxLayout(toolbar)
+        tools.setContentsMargins(8, 5, 8, 5)
+        tools.setSpacing(6)
         self.config_button = QPushButton("Configurações da câmera")
         self.config_button.clicked.connect(self._configure)
         self.rotate_button = QPushButton()
@@ -107,9 +106,10 @@ class MainWindow(QMainWindow):
             button.setEnabled(False)
             tools.addWidget(button)
         tools.addStretch()
-        layout.addLayout(tools)
+        layout.addWidget(toolbar)
 
         viewport = QWidget()
+        viewport.setMinimumHeight(140)
         self.stack = QStackedLayout(viewport)
         self.stack.setContentsMargins(0, 0, 0, 0)
         self.video = LivePreview()
@@ -124,12 +124,17 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.placeholder)
         self.stack.setCurrentWidget(self.placeholder)
         self.camera_heading = QLabel("CÂMERA AO VIVO")
-        self.camera_heading.setStyleSheet("font-weight:700;color:#cbd5e1")
-        camera_panel = QVBoxLayout()
+        self.camera_heading.setObjectName("sectionTitle")
+        self.camera_panel = QFrame()
+        self.camera_panel.setObjectName("cameraPanel")
+        camera_panel = QVBoxLayout(self.camera_panel)
+        camera_panel.setContentsMargins(9, 7, 9, 8)
+        camera_panel.setSpacing(6)
         camera_panel.addWidget(self.camera_heading)
         camera_panel.addWidget(viewport, 1)
         self.defect_detail_label = QLabel()
         self.defect_detail_label.setWordWrap(True)
+        self.defect_detail_label.setStyleSheet('background:#0a1925;border:1px solid #315e71;border-left:3px solid #64d4ed;border-radius:5px;padding:5px;font-size:12px;')
         self.defect_detail_label.hide()
         camera_panel.addWidget(self.defect_detail_label)
         self.segment_view=SegmentViewPanel()
@@ -137,20 +142,34 @@ class MainWindow(QMainWindow):
         self.neural_panel = NeuralResultPanel(self.experts.initial_check)
         self.neural_panel.setMinimumWidth(300)
         self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
-        workspace = QHBoxLayout()
-        workspace.setSpacing(16)
-        workspace.addLayout(camera_panel, 3)
-        workspace.addWidget(self.neural_panel, 2)
-        layout.addLayout(workspace, 1)
+        self.workspace_scroll = QScrollArea()
+        self.workspace_scroll.setObjectName("workspaceScroll")
+        self.workspace_scroll.setWidgetResizable(True)
+        self.workspace_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.workspace_widget = QWidget()
+        self.workspace_widget.setObjectName("workspace")
+        self.workspace = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.workspace_widget)
+        self.workspace.setContentsMargins(0, 0, 0, 0)
+        self.workspace.setSpacing(8)
+        self.workspace.addWidget(self.camera_panel, 3)
+        self.workspace.addWidget(self.neural_panel, 2)
+        self.workspace_scroll.setWidget(self.workspace_widget)
+        layout.addWidget(self.workspace_scroll, 1)
 
-        footer = QHBoxLayout()
+        footer_frame = QFrame()
+        footer_frame.setObjectName("footer")
+        footer = QHBoxLayout(footer_frame)
+        footer.setContentsMargins(8, 4, 8, 4)
+        footer.setSpacing(8)
         self.status = QLabel("Inicializando…")
         self.status.setObjectName("status")
         self.details = QLabel("ESC / F11 — tela cheia")
         self.details.setObjectName("details")
+        self.status.setWordWrap(True)
+        self.details.setWordWrap(True)
         footer.addWidget(self.status, 1)
         footer.addWidget(self.details)
-        layout.addLayout(footer)
+        layout.addWidget(footer_frame)
 
         self.camera = CameraSession(self)
         self.video.camera = self.camera
@@ -176,7 +195,24 @@ class MainWindow(QMainWindow):
         restart = QShortcut(QKeySequence("F2"), self)
         restart.activated.connect(self._resume_neural)
         self._shortcuts.append(restart)
+        self._adapt_layout()
         QTimer.singleShot(0, self.refresh)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "workspace"):
+            self._adapt_layout()
+
+    def _adapt_layout(self):
+        stacked = self.width() < 940
+        direction = (QBoxLayout.Direction.TopToBottom if stacked
+                     else QBoxLayout.Direction.LeftToRight)
+        if self.workspace.direction() != direction:
+            self.workspace.setDirection(direction)
+        compact = self.height() < 820
+        self._root_layout.setSpacing(6 if compact else 10)
+        self.neural_panel.set_compact(compact)
+        self.segment_view.set_compact(compact)
 
     def refresh(self):
         if self._closing:
@@ -210,6 +246,7 @@ class MainWindow(QMainWindow):
         self.defect_detail.request(image)
         frozen = self.video.is_frozen
         self.camera_heading.setText("IMAGEM CONGELADA — NG" if frozen else "CÂMERA AO VIVO")
+        self.camera_panel.setStyleSheet("QFrame#cameraPanel {border-color:#a85c70;}" if frozen else "")
         for button in self._camera_buttons:
             button.setEnabled(not frozen and bool(self.camera.active_id))
         self.config_button.setEnabled(not frozen or not self.camera.active_id)
