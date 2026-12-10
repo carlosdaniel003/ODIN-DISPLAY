@@ -4,7 +4,7 @@ from odin_display.board_cycle import BoardCycle
 
 
 class BoardCycleTests(unittest.TestCase):
-    def test_all_checks_ok_and_return_to_hi(self):
+    def test_all_checks_ok_and_wait_for_off_before_hi(self):
         cycle=BoardCycle(("HI","BT","USB","FM","AUX"))
         token=0
         for i,check in enumerate(cycle.sequence.checks):
@@ -14,6 +14,17 @@ class BoardCycleTests(unittest.TestCase):
                 event=cycle.observe(token,token*.11,check,check)
                 self.assertEqual(event,None if j<2 else ("OK" if i==4 else "ADVANCE"))
         self.assertEqual(cycle.verdict,"OK")
+        self.assertEqual(cycle.sequence.current,"AUX")
+        self.assertEqual(cycle.sequence.confirmed,cycle.sequence.checks)
+        self.assertTrue(cycle.waiting_off)
+        cycle.reset()
+        self.assertEqual(cycle.verdict,"OK")
+        for token,label in ((16,"DEFEITO"),(17,"OFF"),(18,"OFF"),(19,"AUX")):
+            self.assertIsNone(cycle.observe(token,token*.11,label,"AUX"))
+        for j in range(6):
+            event=cycle.observe(20+j,3+j*.2,"OFF","AUX")
+            self.assertEqual(event,"RELEASE" if j==5 else None)
+        self.assertFalse(cycle.waiting_off)
         self.assertEqual(cycle.sequence.current,"HI")
         self.assertEqual(cycle.sequence.confirmed,())
 

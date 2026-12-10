@@ -45,6 +45,7 @@ def rotation_icon():
 
 class MainWindow(QMainWindow):
     startup_camera_ready = pyqtSignal(bool)
+    startup_reading_ready = pyqtSignal(bool)
 
     def __init__(self, *, prepare_camera=False):
         super().__init__()
@@ -61,6 +62,7 @@ class MainWindow(QMainWindow):
         self._startup_pending = prepare_camera
         self._startup_started = False
         self._startup_reported = False
+        self._startup_reading = False
         self._camera_dialog_open = False
         self._profile_id = None
         self._roi_size = None
@@ -191,6 +193,7 @@ class MainWindow(QMainWindow):
         self.video.camera = self.camera
         self.neural_live = NeuralLiveController(self.experts, self._neural_snapshot,
                                                 self.neural_panel, self)
+        self.neural_live.initial_reading_ready.connect(self.startup_reading_ready.emit)
         self.defect_detail = DefectDetailController(self)
         self.defect_detail.ready.connect(self._show_defect_detail)
         self.neural_live.frozen_frame_changed.connect(self._set_frozen_frame)
@@ -228,12 +231,22 @@ class MainWindow(QMainWindow):
             self._startup_reported = True
             self.startup_camera_ready.emit(ready)
 
+    def begin_startup_reading(self):
+        if not self._startup_pending or self._startup_reading:
+            return
+        self._startup_reading = True
+        self.neural_live.prepare_initial_reading()
+
     def finish_startup_camera(self):
-        """Keep the existing stream and enable inspection only after display."""
+        """Keep the existing stream, prepared models and first reading."""
         if not self._startup_pending:
             return
         self._startup_pending = False
-        if self.camera.active_id and self._roi_size is not None and self.stack.currentWidget() is self.video:
+        ready = bool(self.camera.active_id and self._roi_size is not None and self.stack.currentWidget() is self.video)
+        if self._startup_reading:
+            self._startup_reading = False
+            self.neural_live.finish_initial_reading(resume=ready)
+        elif ready:
             self._resume_neural()
 
     def resizeEvent(self, event):
@@ -368,6 +381,8 @@ class MainWindow(QMainWindow):
         if not self.camera.active_id:
             self._timeout.stop()
             self._report_startup_camera(False)
+            if self._startup_reading:
+                self.startup_reading_ready.emit(False)
 
     def _show_frame(self, width, height, elapsed):
         self._timeout.stop()
@@ -595,7 +610,7 @@ class MainWindow(QMainWindow):
 
     def _capture_geometry(self):
         """Camera-only identity; no calibration or recipe lookup."""
-        if self._closing or self._startup_pending or self._camera_dialog_open or not self.camera.active_id or self._roi_size is None or self.video.selecting:
+        if self._closing or (self._startup_pending and not self._startup_reading) or self._camera_dialog_open or not self.camera.active_id or self._roi_size is None or self.video.selecting:
             return None
         return (self.camera.active_id, self._roi_size, self.camera.requested_format,
                 self.video.rotation, tuple(self.video.roi))

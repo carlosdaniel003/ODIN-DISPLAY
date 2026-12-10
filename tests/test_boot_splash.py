@@ -54,9 +54,13 @@ class SplashTests(unittest.TestCase):
 
         class FakeWindow(QWidget):
             startup_camera_ready = pyqtSignal(bool)
+            startup_reading_ready = pyqtSignal(bool)
 
             def begin_startup_camera(self):
                 calls.append("camera")
+
+            def begin_startup_reading(self):
+                calls.append("reading")
 
             def finish_startup_camera(self):
                 calls.append("finish")
@@ -81,7 +85,12 @@ class SplashTests(unittest.TestCase):
             self.assertEqual(sequence.splash.progress, 90)
             sequence.window.startup_camera_ready.emit(True)
             self.app.processEvents()
-            self.assertEqual(calls, ["prepare", "window", "camera", "finish"])
+            self.assertEqual(calls, ["prepare", "window", "camera", "reading"])
+            self.assertEqual(sequence.splash.progress,95)
+            self.assertFalse(sequence.window.isVisible())
+            sequence.window.startup_reading_ready.emit(True)
+            self.app.processEvents()
+            self.assertEqual(calls, ["prepare", "window", "camera", "reading", "finish"])
             self.assertEqual(sequence.splash.progress, 100)
             self.assertFalse(sequence.splash.isVisible())
             self.assertFalse(sequence.timer.isActive())
@@ -99,9 +108,13 @@ class SplashTests(unittest.TestCase):
 
         class PendingWindow(QWidget):
             startup_camera_ready = pyqtSignal(bool)
+            startup_reading_ready = pyqtSignal(bool)
 
             def begin_startup_camera(self):
                 calls.append("camera")
+
+            def begin_startup_reading(self):
+                calls.append("reading")
 
             def finish_startup_camera(self):
                 calls.append("finish")
@@ -120,6 +133,7 @@ class SplashTests(unittest.TestCase):
             self.app.processEvents()
             self.assertEqual(calls, ["camera", "finish"])
             self.assertFalse(sequence.splash.camera_ready)
+            self.assertFalse(sequence.splash.reading_ready)
             self.assertFalse(sequence.splash.isVisible())
             self.assertFalse(sequence._camera_wait.isActive())
             self.assertTrue(sequence.window.isFullScreen())

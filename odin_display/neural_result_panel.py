@@ -102,7 +102,7 @@ class NeuralResultPanel(QFrame):
         self.layout_body.addStretch()
         note = QLabel("Experimental. Pontuações não calibradas; OFF é aparência visual, "
                       "não confirmação elétrica. OK/NG visual experimental. "
-                      "F2 reinicia; NG aguarda OFF.")
+                      "F2 reinicia a inspeção em curso; OK/NG aguardam OFF.")
         note.setWordWrap(True)
         note.setStyleSheet("color:#c7bb9b;font-size:11px")
         self.layout_body.addWidget(note)
@@ -116,17 +116,17 @@ class NeuralResultPanel(QFrame):
         self.check_label.setStyleSheet(
             f"font-size:{26 if compact else 32}px;font-weight:700;color:#ffd84d")
 
-    def set_check(self, check, confirmed=(), *, rejected=False):
+    def set_check(self, check, confirmed=(), *, rejected=False, waiting_off=False):
         if check != self.check:
             old_bars = list(self.bars.values())
             self.check = check
             self.classes = SPECS[check].classes
-            self.check_label.setText(check)
             self.bars = dict(zip(self.classes, old_bars))
             for name, label in zip(self.classes, self._class_labels):
                 label.setText(name)
                 label.setStyleSheet(f"color:{LABELS[name][1]};font-weight:600;font-size:12px")
             self.clear_reading("AGUARDANDO FRAME RECENTE")
+        self.check_label.setText("OFF" if waiting_off else check)
         for name, card in self.check_cards.items():
             if name == check and rejected:
                 state, color, background = "REPROVADO", "#efbec8", "#34212b"

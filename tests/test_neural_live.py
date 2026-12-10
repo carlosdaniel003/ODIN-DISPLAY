@@ -357,29 +357,52 @@ class NeuralLiveTests(unittest.TestCase):
             if token<29:
                 self.assertEqual(self.live.sequence.confirmed,("HI","BT","USB","FM"))
         self.assertEqual(self.live.cycle.verdict,"OK")
-        self.assertEqual(self.live.sequence.current,"HI")
-        self.assertEqual(self.live.sequence.confirmed,())
-        self.assertEqual(self.panel.check_label.text(),"HI")
-        self.assertEqual(self.panel.result.text(),"AGUARDANDO HI")
+        self.assertEqual(self.live.sequence.current,"AUX")
+        self.assertEqual(self.live.sequence.confirmed,self.live.sequence.checks)
+        self.assertEqual(self.panel.check_label.text(),"OFF")
+        self.assertEqual(self.panel.result.text(),"AGUARDANDO PLACA DESLIGADA")
         self.assertIn("PLACA APROVADA — OK",self.panel.event.text())
         self.assertIn("5/5 CHECKS APROVADOS",self.panel.event.text())
         self.assertEqual(aux.predict.call_count,6)
         self.assertEqual(fm.predict.call_count,6)
         self.assertEqual(self.registry.load.call_count,5)
-        # New frame goes to cached HI, never to AUX. OK event remains until
-        # the next CHECK is confirmed (or an actual new NG).
-        self.frame(30)
+        # An approved board cannot become NG or advance before stable OFF.
+        guard_calls=self.segment_guard.validate.call_count
+        frozen=[]
+        self.live.frozen_frame_changed.connect(frozen.append)
+        self.live.start(after_token=29)
+        for token,scores in ((30,(.01,.01,.97,.01)),
+                             (31,(.01,.01,.01,.97)),
+                             (32,(.97,.01,.01,.01))):
+            self.now+=.11
+            aux.predict.return_value=experimental_prediction(scores,5,spec=AUX_SPEC)
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            self.assertEqual(self.live.cycle.verdict,"OK")
+        self.assertEqual(self.panel.check_cards["AUX"].text(),"AUX\nAPROVADO")
+        self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nAPROVADO")
+        self.assertEqual(self.segment_guard.validate.call_count,guard_calls)
+        aux.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=AUX_SPEC)
+        for token in range(33,39):
+            self.now+=.2
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<38:
+                self.assertEqual(self.live.cycle.verdict,"OK")
+        self.assertIsNone(self.live.cycle.verdict)
+        self.assertEqual(self.live.sequence.current,"HI")
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertEqual(self.panel.check_label.text(),"HI")
+        self.assertEqual(frozen,[])
+        self.frame(39)
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(aux.predict.call_count,6)
         self.assertEqual(self.predictor.predict.call_count,4)
-        self.assertEqual(self.live.cycle.verdict,"OK")
-        self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nATUAL")
-        self.assertEqual(self.panel.check_cards["AUX"].text(),"AUX\nPENDENTE")
-        self.live.start(after_token=30)
-        self.assertEqual(self.live.sequence.confirmed,())
-        self.assertEqual(self.panel.check_label.text(),"HI")
         self.assertEqual(self.registry.load.call_count,5)
 
     def test_ng_freezes_exact_frame_and_releases_only_after_stable_off(self):
@@ -767,3 +790,42 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.live.sequence.current,"USB")
         self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
         self.assertEqual(self.segment_guard.validate.call_count,3)
+
+    def test_initial_reading_warms_models_and_preserves_live_result(self):
+        ready=[]
+        self.live.initial_reading_ready.connect(ready.append)
+        self.live.prepare_initial_reading()
+        self.executor.finish()
+        self.live.sample()
+        self.segment_guard.prepare.assert_called_once_with()
+        self.registry.load.assert_called_once_with("HI")
+        self.frame(2)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(ready,[True])
+        self.assertFalse(self.live.timer.isActive())
+        self.assertEqual(self.live.sequence.count,0)
+        self.assertIn("Frame 2",self.panel.timing.text())
+        self.live.finish_initial_reading()
+        self.assertTrue(self.live.timer.isActive())
+        self.assertIn("Frame 2",self.panel.timing.text())
+        self.now+=.11
+        self.frame(3)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(self.live.sequence.count,1)
+        self.registry.load.assert_called_once_with("HI")
+
+    def test_initial_reading_failure_reports_without_retry(self):
+        ready=[]
+        self.live.initial_reading_ready.connect(ready.append)
+        self.segment_guard.prepare.side_effect=ValueError("V3 ausente")
+        self.live.prepare_initial_reading()
+        self.executor.finish()
+        self.live.sample()
+        self.assertEqual(ready,[False])
+        self.live.finish_initial_reading()
+        self.assertFalse(self.live.timer.isActive())
+        self.assertIn("V3 ausente",self.panel.result.text())

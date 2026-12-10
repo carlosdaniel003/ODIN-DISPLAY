@@ -1,4 +1,4 @@
-"""Real startup milestones; no checkpoint preload or artificial delay."""
+"""Real startup milestones, including the first live neural reading."""
 from PyQt6.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import QMessageBox
 
@@ -21,7 +21,7 @@ def prepare_startup(progress):
     progress(50, "PREPARANDO MÓDULOS DE SEGMENTOS")
     from .check_segment_guard import CheckSegmentGuard
     from .segment_defect_detail import SegmentDefectDetail
-    # Import only: model loading stays lazy in the existing inference workers.
+    # Model preparation occurs later in the existing inference worker.
     progress(80, "PREPARANDO INTERFACE")
 
 
@@ -60,6 +60,7 @@ class StartupSequence(QObject):
         self._camera_wait.setInterval(10000)
         self._camera_wait.timeout.connect(self._camera_deadline)
         self._finished = False
+        self._camera_prepared = False
 
     def start(self):
         if self.started:
@@ -102,26 +103,49 @@ class StartupSequence(QObject):
         self.splash.set_progress(90, "INICIALIZANDO CÂMERA USB")
         self.splash.repaint()
         self.window.startup_camera_ready.connect(
-            self._show_window, Qt.ConnectionType.QueuedConnection)
+            self._camera_result, Qt.ConnectionType.QueuedConnection)
+        self.window.startup_reading_ready.connect(
+            self._reading_result, Qt.ConnectionType.QueuedConnection)
         self._camera_wait.start()
         try:
             self.window.begin_startup_camera()
         except Exception as exc:
             self._fatal(f"{type(exc).__name__}: {exc}")
 
-    def _camera_deadline(self):
-        # Bound the splash even if the device list changes repeatedly.
-        # The existing camera timeout/recovery still owns the live session.
-        self._show_window(False)
+    def _camera_result(self, camera_ready):
+        if self._finished or self._camera_prepared:
+            return
+        if not camera_ready:
+            self._show_window(False, False)
+            return
+        self._camera_prepared = True
+        self.splash.camera_ready = True
+        self.splash.set_progress(95, "CARREGANDO HI V3 E SEGMENTOS · PRIMEIRA LEITURA")
+        self.splash.repaint()
+        self._camera_wait.start(15000)
+        try:
+            self.window.begin_startup_reading()
+        except Exception as exc:
+            self._fatal(f"{type(exc).__name__}: {exc}")
 
-    def _show_window(self, camera_ready):
+    def _reading_result(self, ready):
+        self._show_window(self._camera_prepared, ready)
+
+    def _camera_deadline(self):
+        # A slow/missing camera or model must not trap the operator in the HUD.
+        self._show_window(self._camera_prepared, False)
+
+    def _show_window(self, camera_ready, reading_ready):
         if self._finished:
             return
         self._finished = True
         self._camera_wait.stop()
         self.timer.stop()
-        message = "CÂMERA PRONTA" if camera_ready else "INTERFACE PRONTA · VERIFIQUE A CÂMERA"
+        message = ("CÂMERA E LEITURA PRONTAS" if reading_ready else
+                   "INTERFACE PRONTA · VERIFIQUE A ANÁLISE" if camera_ready else
+                   "INTERFACE PRONTA · VERIFIQUE A CÂMERA")
         self.splash.camera_ready = camera_ready
+        self.splash.reading_ready = reading_ready
         self.splash.set_progress(100, message)
         self.splash.repaint()
         self.window.showFullScreen()

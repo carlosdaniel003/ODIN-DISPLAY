@@ -19,7 +19,7 @@ BRAND_SUBTITLE = "OBSERVADOR DIGITAL INTELIGENTE"
 DESIGN_WIDTH = 800
 DESIGN_HEIGHT = 450
 STAGES = (("Bibliotecas", 0, 30), ("CHECKS", 30, 50),
-          ("Segmentos", 50, 80), ("Interface", 80, 90), ("Câmera", 90, 100))
+          ("Segmentos", 50, 80), ("Interface", 80, 90), ("Câmera / IA", 90, 100))
 
 
 def splash_geometry(available: QRect) -> QRect:
@@ -44,6 +44,7 @@ class BootSplash(QWidget):
         self.setAccessibleName("Inicialização do ODIN - DISPLAY")
         self.progress = 0
         self.camera_ready = None
+        self.reading_ready = None
         self.radar_angle = 90
         self.message = "INICIALIZANDO ODIN - DISPLAY"
         self.mark = QPixmap.fromImage(mark_image(224))
@@ -183,7 +184,7 @@ class BootSplash(QWidget):
                    bold=True)
         for i, (stage, lower, upper) in enumerate(STAGES):
             x = 28 + i * 150
-            unavailable = stage == "Câmera" and self.camera_ready is False
+            unavailable = stage == "Câmera / IA" and (self.camera_ready is False or self.reading_ready is False)
             done = self.progress >= upper and not unavailable
             active = lower <= self.progress < upper
             color = "#efbec8" if unavailable else CYAN if done or active else "#716448"

@@ -48,6 +48,10 @@ class CheckSegmentGuard:
     def __init__(self,reader=None):
         self.reader=SegmentV3Reader() if reader is None else reader
 
+    def prepare(self):
+        """Load the same validated V3 reader in its inference worker."""
+        self.reader._load()
+
     def validate(self,check,image):
         from .neural_inference import value_plane
         return assess_check(check,self.reader.read(value_plane(image)))
