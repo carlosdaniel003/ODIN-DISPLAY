@@ -33,8 +33,8 @@ def bounds(segment, dx=0, dy=0):
     return (segment.x-segment.w//2+dx,segment.y-segment.h//2+dy,segment.w,segment.h)
 
 
-def read_segments(values):
-    """Register the lit cores against fixed geometry, not a particular glyph."""
+def register_segments(values):
+    """Locate nominal geometry; no classification of individual states."""
     if values.shape != SIZE or values.dtype != np.uint8:
         return None
     p=MAX_SHIFT
@@ -56,6 +56,15 @@ def read_segments(values):
     dx,dy=int(ix-p),int(iy-p)
     if abs(dx)==p or abs(dy)==p or scores[iy,ix]<3:
         return None
+    return dx,dy
+
+
+def read_segments(values):
+    """Historical optical annotation reader; not the live V3 state reader."""
+    registered=register_segments(values)
+    if registered is None:
+        return None
+    dx,dy=registered
     states=[]
     for seg in SEGMENTS:
         x,y,w,h=bounds(seg,dx,dy)

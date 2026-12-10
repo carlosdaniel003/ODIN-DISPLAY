@@ -318,3 +318,13 @@ Colete novos recortes PNG reais 660×200 sem marcações, usando a captura exist
 ```
 
 --prepare gera anotações automáticas em SQLite exclusivo do lote; --review opcional abre anotador sem scores para confirmar/corrigir referências, não modifica pesos; terceiro comando compara as mesmas capturas inéditas nos dois modelos, cinco aquecimentos e três repetições alternadas por modelo. Hashes históricos reais/sintéticos e duplicatas excluídos; divergências e referências desconhecidas explícitas. Relatório comparison_*.json no lote, com métricas por segmento/pasta/placa_sessao, referências revisadas separadas das automáticas e latência CPU. Sem seleção automática, treino, integração ou homologação. Hash inédito não prova independência física; pseudo-rótulos não comprovam precisão física. Se não houver revisão, resultados são diagnósticos provisórios. Envie relatório para análise antes da próxima etapa. Teste: python -m unittest discover -s tests -p test_segment_physical.py -v.
+
+## Integração experimental — ODIN SEGMENT V3 no diagnóstico pós-NG
+
+A coleta física da etapa 5.3 permanece opcional neste momento. Após NG, o trabalhador de diagnóstico existente carrega sob demanda reports/segment_v3/segment_model.pt e report.json (hash V3 autorizado), lê 30 estados do recorte congelado e referências OK do dataset já existente. Usa a geometria somente para posicionar retângulos; a comparação conservadora de padrões e tratamento BT/FM são preservados. Não há fallback óptico ao vivo. Estados incertos ou sem suporte são indeterminados; modelo ausente/incompatível ou padrão ambíguo deixa localização indisponível, sem mudar NG. Nenhuma nova foto, anotação ou treino necessários para iniciar. Os cinco especialistas e regras OK/NG/OFF permanecem inalterados. O leitor óptico permanece para geração de anotações e auditoria histórica. Para testar o mesmo diagnóstico V3 offline com as fotos existentes:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.audit_defect_detail --neural-v3 --report "reports/diagnostico_ng/audit_v3_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+A auditoria contabiliza localizações, não comprova acerto físico, e erro técnico retorna 2. Latência de ~1.67ms anterior era somente uma inferência; diagnóstico inclui leitura das referências, registro e carga inicial. V3 é auxiliar experimental, não homologada; observar novas ocorrências reais e resposta da interface. Não versionar pesos/relatórios. Sem alteração de dataset ou julgamento.

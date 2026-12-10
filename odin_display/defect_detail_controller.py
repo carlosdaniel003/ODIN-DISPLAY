@@ -4,18 +4,19 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-from .defect_detail import Detail, inspect_crop
+from .defect_detail import Detail
+from .segment_defect_detail import SegmentDefectDetail,MODEL_LABEL
 
 
 class DefectDetailController(QObject):
     ready = pyqtSignal(object)
 
-    def __init__(self, parent=None, *, dataset=None, executor=None, inspect=inspect_crop):
+    def __init__(self, parent=None, *, dataset=None, executor=None, inspect=None):
         super().__init__(parent)
         self.dataset = Path(dataset) if dataset is not None else Path(__file__).resolve().parents[1]/"dataset"
         self._executor = executor if executor is not None else ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="odin-defect-detail")
-        self._inspect = inspect
+        self._inspect = SegmentDefectDetail().inspect_crop if inspect is None else inspect
         self._generation = 0
         self._job = None
         self._closed = False
@@ -34,12 +35,12 @@ class DefectDetailController(QObject):
             # No queue; stale results can never annotate a later board.
             self.ready.emit(Detail("Localização indisponível: diagnóstico anterior em conclusão."))
             return
-        self.ready.emit(Detail("Comparando com referências OK…"))
+        self.ready.emit(Detail(MODEL_LABEL+" — comparando com referências OK…"))
         try:
             self._job = (self._generation,self._executor.submit(self._inspect,image.copy(),self.dataset))
             self.timer.start()
         except Exception:
-            self.ready.emit(Detail("Localização indisponível: falha no diagnóstico."))
+            self.ready.emit(Detail(MODEL_LABEL+" — localização indisponível: falha no diagnóstico."))
 
     def poll(self):
         if self._job is None or not self._job[1].done():

@@ -75,15 +75,23 @@ def compare(values, references):
     if actual is None:
         return Detail('Localização indisponível: geometria ou iluminação incompatível.')
     dx,dy,observed=actual
-    candidates=[]
+    readings=[]
     for name,pixels in references:
+        reading=read_segments(pixels)
+        if reading is not None:
+            readings.append((name,reading[2]))
+    return compare_states(observed,readings,dx,dy)
+
+
+def compare_states(observed,references,dx,dy):
+    """Shared conservative expected-pattern comparison, independent of state reader."""
+    candidates=[]
+    for name,expected in references:
         mode=Path(name).parts[0].removeprefix('01_OK_')
         if mode not in MODES:
             continue
-        reading=read_segments(pixels)
-        if reading is None or any(v is None for v in reading[2]):
+        if len(expected)!=len(SEGMENTS) or any(v is None for v in expected):
             continue
-        expected=reading[2]
         candidates.append((mismatch(observed,expected),mode,name,expected))
     count=len(candidates)
     if not count:
@@ -110,9 +118,8 @@ def compare(values, references):
     return Detail('Possíveis segmentos físicos divergentes da referência OK.',regions,name,count,distance)
 
 
-def inspect_values(values, dataset):
-    if values.shape != SIZE:
-        return Detail('Localização indisponível: exige recorte nativo de 660 × 200.')
+def reference_images(dataset):
+    """Bounded existing OK reference loader, shared by both diagnostic readers."""
     dataset=Path(dataset)
     paths=[]
     for mode in MODES:
@@ -120,7 +127,7 @@ def inspect_values(values, dataset):
             if path.is_file() and path.suffix.lower()=='.png' and not path.stem.upper().endswith('_ORIGINAL'):
                 paths.append(path)
                 if len(paths)>MAX_REFERENCES:
-                    return Detail('Localização indisponível: limite de referências excedido.')
+                    raise ValueError('limite de referências excedido.')
     references=[]
     for path in sorted(paths):
         if path.stat().st_size>MAX_FILE_BYTES:
@@ -128,7 +135,16 @@ def inspect_values(values, dataset):
         pixels=cv2.imdecode(np.frombuffer(path.read_bytes(),np.uint8),cv2.IMREAD_COLOR)
         if pixels is not None and pixels.shape[:2]==SIZE:
             references.append((path.relative_to(dataset).as_posix(),pixels.max(axis=2)))
-    return compare(values,references)
+    return references
+
+
+def inspect_values(values,dataset):
+    if values.shape!=SIZE:
+        return Detail('Localização indisponível: exige recorte nativo de 660 × 200.')
+    try:
+        return compare(values,reference_images(dataset))
+    except ValueError as exc:
+        return Detail('Localização indisponível: '+str(exc))
 
 
 def inspect_crop(image,dataset):
