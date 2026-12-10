@@ -53,7 +53,7 @@ class LivePreview(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#020617"))
+        painter.fillRect(self.rect(), QColor("#050504"))
         self._fitted = QRectF()
         self._size = None
         if self.is_frozen:
@@ -77,7 +77,7 @@ class LivePreview(QWidget):
                     width, height = max(16.,rect.width()+8), max(16.,rect.height()+8)
                     marked = QRectF(rect.center().x()-width/2,rect.center().y()-height/2,
                                     width,height).intersected(fitted)
-                    painter.setPen(QPen(QColor("#020617"), 7))
+                    painter.setPen(QPen(QColor("#050504"), 7))
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.drawRect(marked)
                     painter.setPen(QPen(color, 3))
@@ -94,7 +94,7 @@ class LivePreview(QWidget):
                     ty = marked.top()-22 if marked.top()-22 >= fitted.top() else marked.bottom()+2
                     ty = min(ty,fitted.bottom()-20)
                     tag = QRectF(tx,ty,tw,20)
-                    painter.fillRect(tag,QColor("#020617"))
+                    painter.fillRect(tag,QColor("#050504"))
                     painter.drawText(tag,Qt.AlignmentFlag.AlignCenter,label)
                 painter.restore()
             return
@@ -112,11 +112,11 @@ class LivePreview(QWidget):
             x, y, w, h = self.roi
             existing = QRectF(fitted.x()+x*fitted.width(), fitted.y()+y*fitted.height(),
                               w*fitted.width(), h*fitted.height())
-            painter.setPen(QPen(QColor("#67e8f9"), 2, Qt.PenStyle.DashLine))
+            painter.setPen(QPen(QColor("#ffd84d"), 2, Qt.PenStyle.DashLine))
             painter.drawRect(existing)
             if self._start is not None and self._end is not None:
-                painter.setPen(QPen(QColor("#22d3ee"), 2))
-                painter.setBrush(QColor(34, 211, 238, 35))
+                painter.setPen(QPen(QColor("#ffca39"), 2))
+                painter.setBrush(QColor(255, 202, 57, 35))
                 painter.drawRect(QRectF(self._start, self._end).normalized().intersected(fitted))
 
     def _bounded(self, point):

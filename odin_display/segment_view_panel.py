@@ -73,12 +73,12 @@ class SegmentViewPanel(QFrame):
         layout.addWidget(self.diagram)
         self.summary=QLabel()
         self.summary.setWordWrap(True)
-        self.summary.setStyleSheet("color:#cbd5e1;font-size:12px")
+        self.summary.setStyleSheet("color:#d7cdb5;font-size:12px")
         layout.addWidget(self.summary)
         legend=QLabel("Verde: aceso  |  Cinza: apagado  |  Laranja: incerto  |  "
                       "Amarelo: falta  |  Vermelho: extra")
         legend.setWordWrap(True)
-        legend.setStyleSheet("color:#94a3b8;font-size:11px")
+        legend.setStyleSheet("color:#b9af96;font-size:11px")
         layout.addWidget(legend)
         self.set_reading(None)
 

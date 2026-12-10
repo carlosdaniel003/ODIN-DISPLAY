@@ -26,7 +26,7 @@ from .camera import CameraSession, desktop_hint
 from .camera_policy import candidates, choose, classify
 
 
-from .ui_theme import STYLE
+from .ui_theme import STYLE, CYAN, INK, PREVIEW
 from .ui_header import OdinMark, CircuitTrace
 
 
@@ -35,7 +35,7 @@ def rotation_icon():
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor("#e2e8f0"), 2, Qt.PenStyle.SolidLine,
+    painter.setPen(QPen(QColor(INK), 2, Qt.PenStyle.SolidLine,
                         Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     painter.drawArc(4, 4, 16, 16, 30 * 16, 290 * 16)
     painter.drawPolyline(QPolygonF([QPointF(20, 3), QPointF(20, 8), QPointF(15, 8)]))
@@ -78,7 +78,7 @@ class MainWindow(QMainWindow):
         header.addWidget(OdinMark())
         identity = QVBoxLayout()
         identity.setSpacing(0)
-        brand = QLabel('ODIN - <span style="color:#63cde7">DISPLAY</span>')
+        brand = QLabel(f'ODIN - <span style="color:{CYAN}">DISPLAY</span>')
         brand.setObjectName("brand")
         subtitle = QLabel("OBSERVADOR DIGITAL INTELIGENTE")
         subtitle.setObjectName("subtitle")
@@ -119,7 +119,7 @@ class MainWindow(QMainWindow):
 
         viewport = QWidget()
         viewport.setMinimumHeight(140)
-        viewport.setStyleSheet('background:#040a10;')
+        viewport.setStyleSheet(f'background:{PREVIEW};')
         self.stack = QStackedLayout(viewport)
         self.stack.setContentsMargins(0, 0, 0, 0)
         self.video = LivePreview()
@@ -144,7 +144,7 @@ class MainWindow(QMainWindow):
         camera_panel.addWidget(viewport, 1)
         self.defect_detail_label = QLabel()
         self.defect_detail_label.setWordWrap(True)
-        self.defect_detail_label.setStyleSheet('background:#0a1925;border:1px solid #315e71;border-left:3px solid #64d4ed;border-radius:5px;padding:5px;font-size:12px;')
+        self.defect_detail_label.setStyleSheet('background:#14120e;border:1px solid #806924;border-left:3px solid #ffd84d;border-radius:5px;padding:5px;font-size:12px;')
         self.defect_detail_label.hide()
         camera_panel.addWidget(self.defect_detail_label)
         self.segment_view=SegmentViewPanel()

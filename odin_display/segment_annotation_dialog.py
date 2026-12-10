@@ -57,17 +57,17 @@ class SegmentAnnotationDialog(QDialog):
         self.setWindowTitle("ODIN DISPLAY — Treinamento de segmentos")
         self.resize(1200,740)
         self.setStyleSheet("""
-            QDialog,QWidget {background:#0b1220;color:#e2e8f0;font-size:13px;}
-            QPushButton,QComboBox {background:#17263a;border:1px solid #34465d;
+            QDialog,QWidget {background:#080909;color:#f4efdd;font-size:13px;}
+            QPushButton,QComboBox {background:#221b0b;border:1px solid #806924;
                 border-radius:5px;padding:8px;}
-            QPushButton:hover {background:#243b53;}
-            QPushButton:disabled {color:#64748b;}
-            QListWidget {background:#101827;border:1px solid #34465d;}
-            QListWidget::item:selected {background:#075985;}
+            QPushButton:hover {background:#3b2d10;}
+            QPushButton:disabled {color:#8d846e;}
+            QListWidget {background:#14120e;border:1px solid #806924;}
+            QListWidget::item:selected {background:#67501a;}
         """)
         layout=QVBoxLayout(self)
         title=QLabel("TREINAMENTO DE SEGMENTOS  |  ETAPA 2 — ANOTAÇÕES")
-        title.setStyleSheet("font-size:20px;font-weight:bold;color:#67e8f9;")
+        title.setStyleSheet("font-size:20px;font-weight:bold;color:#ffd84d;")
         layout.addWidget(title)
         note=QLabel("Gere as anotações automaticamente. Correções opcionais são salvas localmente. "
                     "Estados indeterminados permanecem desconhecidos; nenhum treinamento nesta etapa.")
@@ -75,7 +75,7 @@ class SegmentAnnotationDialog(QDialog):
         layout.addWidget(note)
         batch_bar=QHBoxLayout()
         self.generate_button=QPushButton("Gerar anotações de todo o dataset")
-        self.generate_button.setStyleSheet("background:#075985;border-color:#0ea5e9;font-weight:bold")
+        self.generate_button.setStyleSheet("background:#67501a;border-color:#ffd84d;font-weight:bold")
         self.generate_button.clicked.connect(self._generate)
         self.batch_status=QLabel("Banco: "+str(self.store.db))
         self.batch_status.setWordWrap(True)

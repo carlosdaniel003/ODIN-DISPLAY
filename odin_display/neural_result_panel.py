@@ -11,12 +11,12 @@ LABELS = {
     "USB": ("USB IDENTIFICADO", "#82d8ad"),
     "FM": ("FM IDENTIFICADO", "#82d8ad"),
     "AUX": ("AUX IDENTIFICADO", "#82d8ad"),
-    "OUTRO_OK": ("AGUARDANDO HI", "#9fb6c3"),
+    "OUTRO_OK": ("AGUARDANDO HI", "#c7bb9b"),
     "DEFEITO": ("INDÍCIO DE DEFEITO", "#efbec8"),
-    "OFF": ("PLACA DESLIGADA", "#63cde7"),
+    "OFF": ("PLACA DESLIGADA", "#ffd84d"),
     "INCERTO": ("CLASSIFICAÇÃO INCERTA", "#fb923c"),
 }
-NEUTRAL = "#cbd5e1"
+NEUTRAL = "#d7cdb5"
 
 
 class NeuralResultPanel(QFrame):
@@ -26,11 +26,11 @@ class NeuralResultPanel(QFrame):
         self.setStyleSheet("QFrame#neuralPanel {" + PANEL_STYLE + "}" + """
             QFrame#neuralPanel QLabel { background:transparent; }
             QFrame#neuralPanel QProgressBar {
-                background:#152d3e; border:1px solid #294957; border-radius:3px;
-                color:#e2e8f0; min-height:16px; max-height:16px;
+                background:#211b10; border:1px solid #59491f; border-radius:3px;
+                color:#f4efdd; min-height:16px; max-height:16px;
                 text-align:center; font-size:11px;
             }
-            QFrame#neuralPanel QProgressBar::chunk { background:#297b94; border-radius:2px; }
+            QFrame#neuralPanel QProgressBar::chunk { background:#80601d; border-radius:2px; }
         """)
         self.layout_body = QVBoxLayout(self)
         self.layout_body.setContentsMargins(10,9,10,9)
@@ -60,14 +60,14 @@ class NeuralResultPanel(QFrame):
         self.layout_body.addLayout(checks)
 
         title = QLabel("CHECK ATUAL")
-        title.setStyleSheet("color:#9fb6c3;font-size:12px;font-weight:600")
+        title.setStyleSheet("color:#c7bb9b;font-size:12px;font-weight:600")
         self.layout_body.addWidget(title)
         self.check_label = QLabel(check)
-        self.check_label.setStyleSheet("font-size:28px;font-weight:700;color:#63cde7")
+        self.check_label.setStyleSheet("font-size:28px;font-weight:700;color:#ffd84d")
         self.layout_body.addWidget(self.check_label)
         self.model_status = QLabel(f"{MODEL_NAMES[check]} • MODELO NÃO CARREGADO")
         self.model_status.setWordWrap(True)
-        self.model_status.setStyleSheet("color:#9fb6c3;font-weight:600")
+        self.model_status.setStyleSheet("color:#c7bb9b;font-weight:600")
         self.layout_body.addWidget(self.model_status)
 
         self.result = QLabel()
@@ -93,7 +93,7 @@ class NeuralResultPanel(QFrame):
             self.layout_body.addLayout(row)
 
         self.timing = QLabel()
-        self.timing.setStyleSheet("color:#9fb6c3;font-size:12px")
+        self.timing.setStyleSheet("color:#c7bb9b;font-size:12px")
         self.timing.setWordWrap(True)
         self.layout_body.addWidget(self.timing)
         self.progress = QLabel()
@@ -104,7 +104,7 @@ class NeuralResultPanel(QFrame):
                       "não confirmação elétrica. OK/NG visual experimental. "
                       "F2 reinicia; NG aguarda OFF.")
         note.setWordWrap(True)
-        note.setStyleSheet("color:#9bb2c1;font-size:11px")
+        note.setStyleSheet("color:#c7bb9b;font-size:11px")
         self.layout_body.addWidget(note)
         self.set_check(check)
         self.clear_reading("SEM LEITURA")
@@ -114,7 +114,7 @@ class NeuralResultPanel(QFrame):
         margin = 9 if compact else 13
         self.layout_body.setContentsMargins(margin, margin, margin, margin)
         self.check_label.setStyleSheet(
-            f"font-size:{26 if compact else 32}px;font-weight:700;color:#63cde7")
+            f"font-size:{26 if compact else 32}px;font-weight:700;color:#ffd84d")
 
     def set_check(self, check, confirmed=(), *, rejected=False):
         if check != self.check:
@@ -133,9 +133,9 @@ class NeuralResultPanel(QFrame):
             elif name in confirmed:
                 state, color, background = "APROVADO", "#82d8ad", "#122c27"
             elif name == check:
-                state, color, background = "ATUAL", "#63cde7", "#102b3a"
+                state, color, background = "ATUAL", "#ffd84d", "#30240c"
             else:
-                state, color, background = "PENDENTE", "#9fb6c3", "#0e202e"
+                state, color, background = "PENDENTE", "#c7bb9b", "#181611"
             text = f"{name}\n{state}"
             style = (f"color:{color};background:{background};border:1px solid {color};"
                      "border-radius:5px;padding:3px;font-size:12px;font-weight:700")
@@ -150,7 +150,7 @@ class NeuralResultPanel(QFrame):
     def set_event(self, message, state):
         color, background = {"OK":("#82d8ad","#122c27"),
                              "NG":("#efbec8","#34212b"),
-                             "idle":("#63cde7","#102b3a")}[state]
+                             "idle":("#ffd84d","#30240c")}[state]
         style = (f"color:{color};background:{background};border:1px solid {color};border-left:3px solid {color};"
                  "border-radius:5px;padding:5px;font-size:16px;font-weight:700")
         if self.event.text() != message:
@@ -165,7 +165,7 @@ class NeuralResultPanel(QFrame):
         if self.result.text() != message:
             self.result.setText(message)
         style = (f"font-size:17px;font-weight:700;color:{color};"
-                 "background:#07111c;border:1px solid #315e71;border-radius:5px;padding:5px")
+                 "background:#0d0c09;border:1px solid #806924;border-radius:5px;padding:5px")
         if self.result.styleSheet() != style:
             self.result.setStyleSheet(style)
 
