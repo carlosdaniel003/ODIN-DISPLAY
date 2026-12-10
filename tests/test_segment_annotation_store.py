@@ -1,4 +1,5 @@
 """Tests of automatic annotation generation and append-only storage."""
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -71,7 +72,7 @@ class AnnotationStoreTests(unittest.TestCase):
         self.assertEqual(actual,new)
         self.assertEqual(stored.marks["3B"].state,"missing")
         self.assertFalse(stored.confirmed)
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM annotations").fetchone()[0],3)
 
     def test_replaced_photo_gets_new_identity(self):
