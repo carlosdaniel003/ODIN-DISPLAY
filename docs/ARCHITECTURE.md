@@ -150,3 +150,5 @@ ui_theme.py concentra o tema Qt; MainWindow adapta apenas a direção do QBoxLay
 ui_header.py desenha apenas emblema e trilhas estáticas; ui_theme.py centraliza estilos. MainWindow guarda modo/geometria pré-tela cheia e evita reaplicar estilo responsivo a cada resize dentro do mesmo modo. CameraSettingsDialog usa área útil da tela do pai, conteúdo em QScrollArea e ação de fechamento externa; layout de ações muda direção sem recriar controles nem sessão. Nenhuma alteração de inferência ou configuração de hardware.
 
 Paleta dourada de apresentação no ui_theme.py e superfícies Qt relacionadas; estados diagnósticos de segmentos e lógica de inspeção permanecem inalterados. O anotador offline recebe apenas recoloração equivalente.
+
+A marca em ui_header.py reproduz a geometria original AOI em coordenadas de 24 unidades, com traço 1.7, extremidades e junções arredondadas, escalada para o espaço existente de 34 px. A cor vem do token CYAN do tema dourado; não há dependência do repositório AOI em execução.

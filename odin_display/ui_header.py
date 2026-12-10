@@ -5,23 +5,31 @@ from PyQt6.QtWidgets import QWidget, QSizePolicy
 from .ui_theme import CYAN, EDGE
 
 
+def paint_odin_mark(painter, size):
+    """Original AOI mark in its 24-unit coordinate system, recolored in gold."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 24, size / 24)
+    painter.setPen(QPen(QColor(CYAN), 1.7, Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in
+                                  ((2, 21), (12, 3), (22, 21), (12, 15))]))
+    for x1, y1, x2, y2 in ((7, 12, 17, 12), (8, 8, 16, 20), (16, 8, 8, 20)):
+        painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    painter.restore()
+
+
 class OdinMark(QWidget):
-    """Geometric emblem inspired by the provided reference, not an external asset."""
+    """Original ODIN AOI emblem, preserving the header's 34 px footprint."""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedSize(34, 34)
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.scale(self.width()/34, self.height()/34)
-        p.setPen(QPen(QColor(CYAN), 1.8, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        for points in (((17,3),(3,30),(17,22),(31,30),(17,3)),
-                       ((10,17),(24,17),(17,9),(10,17)),
-                       ((7,23),(17,16),(27,23),(17,28))):
-            p.drawPolyline(QPolygonF([QPointF(x,y) for x,y in points]))
-        p.end()
+        painter = QPainter(self)
+        paint_odin_mark(painter, min(self.width(), self.height()))
+        painter.end()
 
 
 class CircuitTrace(QWidget):
