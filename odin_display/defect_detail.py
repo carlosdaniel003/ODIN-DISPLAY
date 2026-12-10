@@ -41,13 +41,18 @@ def numeric_expected(observed, fallback):
 
 
 def defer_bt_variation(observed, expected):
-    """Do not assert faults in the jointly lit BT variation confirmed by operator."""
-    # Nominal second glyph L (DEF); observed alternative BCDEFG. The operator
-    # confirmed B/C/G were false marks together, not individually. Preserve
-    # all other segment comparisons and the original mode-selection distance.
-    if tuple(expected[7:14]) == (0,0,0,1,1,1,0) and tuple(observed[7:14]) == (0,1,1,1,1,1,1):
-        for index in (8,9,13):  # 2B, 2C, 2G
-            expected[index] = None
+    """Defer only the exact jointly lit BT glyphs confirmed by the operator."""
+    nominal=tuple(expected[7:14])
+    actual=tuple(observed[7:14])
+    if nominal!=(0,0,0,1,1,1,0):
+        return
+    # DEF -> CDEFG (2C/2G) or BCDEFG (2B/2C/2G).
+    # Not a global segment exclusion; isolated extras and other glyphs remain
+    # diagnosable. Called only after unambiguous BT reference selection.
+    if actual in ((0,0,1,1,1,1,1),(0,1,1,1,1,1,1)):
+        for index,(obs,exp) in enumerate(zip(actual,nominal),start=7):
+            if obs==1 and exp==0:
+                expected[index]=None
 
 
 def region_for(segment, dx, dy, kind):

@@ -134,3 +134,7 @@ segment_v3_reader.py centraliza o carregamento lazy verificado e os estados tern
 ## Validação dupla de todos os modos
 
 display_patterns.py reúne padrões semânticos fixos e numerais FM; check_segment_guard.py substitui hi_segment_guard.py, reutiliza SegmentV3Reader e evidência temporal genérica. NeuralLiveController executa segunda inferência apenas para classe-alvo antes de NG, mantém scores reais e OFF original, sem fila ou I/O de dataset por frame. FM compara alternativas válidas por glifo, não força frequência do treino; desconhecidos e divergências sem consenso bloqueiam. BT variante conjunta aceita apenas com padrão restante e especialista concordantes. SegmentDefectDetail permite register_segments com núcleos neurais restantes (mínimo dois, cobertura mínima geométrica) e compare_states allow_whole_character para caso completo ausente inequívoco, sem relaxar comparação óptica histórica. Sem fallback óptico de estados, câmera ou pesos alterados; validação física pendente.
+
+### Refinamento do diagnóstico BT
+
+defer_bt_variation reconhece duas combinações exatas do segundo glifo observado (CDEFG e BCDEFG) contra DEF, após seleção inequívoca BT. Deferir somente estados extras da combinação, preservar comparações restantes e distância bruta. Caminho diagnóstico comum à V3 e ao leitor óptico histórico; guarda de aprovação e ciclo não alterados. Sem alteração retroativa de anotações, dados ou pesos. Regressões de extras isolados, pares não confirmados e modos concorrentes preservam a abstenção contextual.
