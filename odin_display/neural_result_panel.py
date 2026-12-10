@@ -167,7 +167,7 @@ class NeuralResultPanel(QFrame):
             if bar.format() != "—":
                 bar.setFormat("—")
 
-    def show_prediction(self, token, prediction):
+    def show_prediction(self, token, prediction, *, validation_message=None, validation_color=None):
         message, color = LABELS[prediction.label]
         if self.check != "HI" and prediction.label == "OFF":
             message = f"DISPLAY APAGADO — AGUARDANDO {self.check}"
@@ -175,7 +175,7 @@ class NeuralResultPanel(QFrame):
             message = f"AGUARDANDO {self.check}"
         if prediction.label not in (*self.classes, "INCERTO") or len(prediction.scores) != len(self.classes):
             raise ValueError("Número de pontuações incompatível.")
-        self._set_result(message, color)
+        self._set_result(validation_message or message, validation_color or color)
         for name, score in zip(self.classes, prediction.scores):
             bar = self.bars[name]
             value, display = round(score*10000), f"{score*100:.2f}%"

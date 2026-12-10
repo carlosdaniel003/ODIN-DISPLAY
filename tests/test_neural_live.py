@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
+from odin_display.hi_segment_guard import HiValidation
 from odin_display.expert_registry import ExpertRegistry
 from odin_display.neural_contract import BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
@@ -60,8 +61,10 @@ class NeuralLiveTests(unittest.TestCase):
         self.registry.load.return_value=self.predictor
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
         self.executor=ControlledExecutor()
+        self.hi_guard=Mock()
+        self.hi_guard.validate.return_value=HiValidation("match")
         self.live=NeuralLiveController(self.registry,self.snapshot,self.panel,
-                                      executor=self.executor,clock=lambda:self.now)
+                                      executor=self.executor,clock=lambda:self.now,hi_guard=self.hi_guard)
         self.addCleanup(self.panel.close)
         self.addCleanup(self.live.close)
 
@@ -81,7 +84,7 @@ class NeuralLiveTests(unittest.TestCase):
 
     def test_automatic_load_once_and_distinct_frames(self):
         self.start_and_read()
-        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO — SEGMENT V3 CONFIRMOU")
         self.live.sample()
         self.predictor.predict.assert_called_once()
         self.frame(3)
@@ -161,7 +164,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO — SEGMENT V3 CONFIRMOU")
         self.registry.load.assert_called_once()
 
     def test_missing_model_blocks_without_retry_loop(self):
@@ -203,7 +206,7 @@ class NeuralLiveTests(unittest.TestCase):
             return experimental_prediction((.97,.01,.01,.01),5)
         registry.load.side_effect=load
         self.predictor.predict.side_effect=predict
-        real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now)
+        real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now,hi_guard=self.hi_guard)
         try:
             real.start()
             real.sample()
@@ -213,7 +216,7 @@ class NeuralLiveTests(unittest.TestCase):
             real.sample()
             real._job[0].result(timeout=5)
             real.sample()
-            self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+            self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO — SEGMENT V3 CONFIRMOU")
             self.assertEqual(len(thread_ids),2)
             self.assertNotEqual(thread_ids[0],gui)
             self.assertEqual(thread_ids[0],thread_ids[1])
@@ -550,5 +553,74 @@ class NeuralLiveTests(unittest.TestCase):
         self.live.sample()
         self.executor.finish()
         self.live.sample()
-        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO")
+        self.assertEqual(self.panel.result.text(),"HI IDENTIFICADO — SEGMENT V3 CONFIRMOU")
         self.registry.load.assert_called_once_with("HI")
+
+    def test_hi_missing_i_blocks_then_rejects_exact_frame(self):
+        self.hi_guard.validate.return_value=HiValidation("mismatch",missing=("3B","3C"))
+        frozen=[]
+        self.live.frozen_frame_changed.connect(frozen.append)
+        self.start_and_read()
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertIn("3B, 3C",self.panel.result.text())
+        self.assertFalse(self.live.cycle.rejected)
+        for token in (3,4):
+            self.now+=.11
+            image=self.image.copy()
+            image.fill(QColor(token,45,67))
+            self.frame(token,image)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(self.live.sequence.current,"HI")
+        self.assertEqual(frozen,[image])
+        self.assertEqual(self.registry.load.call_count,1)
+        # Raw expert scores are preserved, not relabeled as fabricated DEFEITO.
+        self.assertEqual(self.panel.bars["HI"].format(),"97.00%")
+        self.assertIn("DEFEITO CONFIRMADO",self.panel.result.text())
+        guard_calls=self.hi_guard.validate.call_count
+        self.predictor.predict.return_value=experimental_prediction((.01,.01,.01,.97),5)
+        for token in range(5,11):
+            self.now+=.2
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.hi_guard.validate.call_count,guard_calls)
+        self.assertFalse(self.live.cycle.rejected)
+        self.assertEqual(frozen,[image,None])
+
+    def test_uncertain_hi_does_not_confirm_or_reject(self):
+        self.hi_guard.validate.return_value=HiValidation("uncertain",uncertain=("3C",))
+        self.start_and_read()
+        for token in (3,4,5):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertFalse(self.live.cycle.rejected)
+        self.assertIn("HI BLOQUEADO",self.panel.result.text())
+
+    def test_missing_segment_model_blocks_hi_without_fallback(self):
+        self.hi_guard.validate.side_effect=ValueError("checkpoint ausente")
+        self.start_and_read()
+        self.assertFalse(self.live.timer.isActive())
+        self.assertEqual(self.live.sequence.confirmed,())
+        self.assertFalse(self.live.cycle.rejected)
+        self.assertIn("ODIN SEGMENT V3 indisponível",self.panel.result.text())
+
+    def test_no_guard_on_other_ok_or_off_or_primary_defect(self):
+        self.predictor.predict.return_value=experimental_prediction((.01,.97,.01,.01),5)
+        self.start_and_read()
+        for token,scores in ((3,(.01,.01,.01,.97)),(4,(.01,.01,.97,.01))):
+            self.now+=.11
+            self.predictor.predict.return_value=experimental_prediction(scores,5)
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.hi_guard.validate.assert_not_called()
+        self.assertTrue(self.live.cycle.rejected)
