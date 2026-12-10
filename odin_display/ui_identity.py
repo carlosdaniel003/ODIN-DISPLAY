@@ -3,17 +3,17 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import os
 from pathlib import Path
 import struct
 import subprocess
 import sys
 
-from PyQt6.QtCore import QBuffer, QIODevice, Qt
+from PyQt6.QtCore import QBuffer, QIODevice, QStandardPaths, Qt
 from PyQt6.QtGui import QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
 
 from .ui_header import paint_odin_mark
+from .windows_shortcut import create_shortcut
 
 WINDOWS_APP_ID = "ODIN.Display.Inspection"
 WINDOW_TITLE = "ODIN - DISPLAY"
@@ -95,20 +95,11 @@ def desktop_icon():
     return icon, None
 
 
-_SHORTCUT_COMMAND = r"""
-$ErrorActionPreference = 'Stop'
-$desktop = [Environment]::GetFolderPath('DesktopDirectory')
-if ([string]::IsNullOrWhiteSpace($desktop)) { throw 'Desktop indisponivel' }
-$shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut((Join-Path $desktop 'ODIN - DISPLAY.lnk'))
-$link.TargetPath = $env:ODIN_DISPLAY_PYTHONW
-$link.Arguments = '"' + $env:ODIN_DISPLAY_MAIN + '"'
-$link.WorkingDirectory = $env:ODIN_DISPLAY_ROOT
-$link.IconLocation = $env:ODIN_DISPLAY_ICON + ',0'
-$link.Description = 'ODIN - DISPLAY'
-$link.Save()
-Write-Output $link.FullName
-"""
+def _desktop_directory():
+    directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+    if not directory or not Path(directory).is_dir():
+        raise OSError("Área de trabalho indisponível.")
+    return Path(directory)
 
 
 def install_desktop_shortcut():
@@ -119,17 +110,25 @@ def install_desktop_shortcut():
     if not pythonw.is_file():
         raise FileNotFoundError("pythonw.exe não encontrado no ambiente atual.")
     icon_path = export_icon().resolve()
-    env = dict(os.environ, ODIN_DISPLAY_PYTHONW=str(pythonw),
-               ODIN_DISPLAY_MAIN=str(ROOT / "main.py"),
-               ODIN_DISPLAY_ROOT=str(ROOT), ODIN_DISPLAY_ICON=str(icon_path))
-    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive",
-                    "-Command", _SHORTCUT_COMMAND], env=env, check=True)
+    destination = _desktop_directory() / "ODIN - DISPLAY.lnk"
+    create_shortcut(destination, target=pythonw,
+                    arguments=subprocess.list2cmdline([str(ROOT / "main.py")]),
+                    working_directory=ROOT, icon=icon_path, description=WINDOW_TITLE)
+    return destination
 
 
 def main():
     app = QApplication.instance() or QApplication(sys.argv[:1])
     if sys.argv[1:] == ["--install-shortcut"]:
-        install_desktop_shortcut()
+        try:
+            print(install_desktop_shortcut())
+        except (OSError, RuntimeError) as exc:
+            print(f"Não foi possível criar o atalho: {exc}", file=sys.stderr)
+            print("Se permitido pela empresa, crie o atalho manualmente pelo Explorer. "
+                  "Não altere as políticas de segurança do Windows.", file=sys.stderr)
+            print(f"Destino: {subprocess.list2cmdline([str(Path(sys.executable).with_name('pythonw.exe')), str(ROOT / 'main.py')])}", file=sys.stderr)
+            print(f"Iniciar em: {ROOT}\nÍcone: {ICON_PATH}", file=sys.stderr)
+            return 1
     elif not sys.argv[1:]:
         print(export_icon())
     else:

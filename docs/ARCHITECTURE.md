@@ -155,4 +155,6 @@ A marca em ui_header.py reproduz a geometria original AOI em coordenadas de 24 u
 
 ## Identidade nativa DISPLAY
 
-ui_identity.py reutiliza paint_odin_mark para ícones Qt e ICO multirresolução local; configura AppUserModelID antes de QApplication e exporta atalho somente por CLI explícita, via WScript.Shell. windows_taskbar.py adapta o IPropertyStore do AOI para o ID próprio e caminho de main.py do DISPLAY; falhas do Shell preservam ícone Qt. assets/odin-mark.svg guarda a mesma marca dourada para favicon futuro, sem servidor HTTP. Não modifica captura, inferência ou persistência operacional.
+ui_identity.py reutiliza paint_odin_mark para ícones Qt e ICO multirresolução local; configura AppUserModelID antes de QApplication e exporta atalho somente por CLI explícita, via windows_shortcut.py (IShellLinkW/IPersistFile, sem PowerShell). windows_taskbar.py adapta o IPropertyStore do AOI para o ID próprio e caminho de main.py do DISPLAY; falhas do Shell preservam ícone Qt. assets/odin-mark.svg guarda a mesma marca dourada para favicon futuro, sem servidor HTTP. Não modifica captura, inferência ou persistência operacional.
+
+windows_shortcut.py isola a criação nativa de .lnk, usa HRESULT e libera as interfaces COM; não eleva privilégios, não altera políticas. A CLI usa QStandardPaths e informa falhas sem traceback para erros esperados. Teste real Windows usa somente diretório temporário.

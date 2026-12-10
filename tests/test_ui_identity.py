@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,8 @@ from odin_display.ui_identity import (
     ICON_SIZES, WINDOWS_APP_ID, application_icon, export_icon, configure_windows_identity,
 )
 from odin_display.windows_taskbar import taskbar_properties
+from odin_display.windows_shortcut import create_shortcut
+from odin_display import ui_identity
 
 
 class IdentityTests(unittest.TestCase):
@@ -52,6 +55,36 @@ class IdentityTests(unittest.TestCase):
              patch("odin_display.ui_identity._set_windows_app_id") as call:
             self.assertFalse(configure_windows_identity())
             call.assert_not_called()
+
+    def test_shortcut_installer_uses_native_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pythonw = root / "pythonw.exe"
+            pythonw.touch()
+            icon = root / "display.ico"
+            with patch.object(ui_identity.sys, "platform", "win32"), \
+                 patch.object(ui_identity.sys, "executable", str(root / "python.exe")), \
+                 patch.object(ui_identity, "ROOT", root), \
+                 patch.object(ui_identity, "_desktop_directory", return_value=root), \
+                 patch.object(ui_identity, "export_icon", return_value=icon), \
+                 patch.object(ui_identity, "create_shortcut") as native:
+                destination = ui_identity.install_desktop_shortcut()
+                self.assertEqual(destination, root / "ODIN - DISPLAY.lnk")
+                self.assertEqual(native.call_args.kwargs["target"], pythonw)
+                self.assertEqual(native.call_args.kwargs["icon"], icon.resolve())
+                self.assertEqual(native.call_args.kwargs["working_directory"], root)
+                self.assertIn("main.py", native.call_args.kwargs["arguments"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows Shell required")
+    def test_native_shortcut_in_temporary_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            icon = export_icon(root / "display.ico")
+            path = root / "test.lnk"
+            create_shortcut(path, target=Path(sys.executable), arguments="-V",
+                            working_directory=root, icon=icon, description="ODIN test")
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.read_bytes()[:4], struct.pack("<I", 76))
 
 
 if __name__ == "__main__":
