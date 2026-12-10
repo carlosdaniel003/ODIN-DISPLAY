@@ -273,3 +273,14 @@ Com ODIN e anotador fechados:
 ```
 
 Audita checkpoint e relatório originais, hashes, metadados e revisões do banco; recusa fotos/revisões alteradas. Carrega weights_only CPU com contrato estrito; reproduz as previsões individuais com batch 1, cinco aquecimentos e três repetições (84 inferências medidas no acervo de 28 fotos). Registra latência de tensor V em memória + inferência + sigmoid e extração dos scores, excluindo captura, PNG, Qt e interface. Relata divergências numéricas com tolerância 1e-4, mudanças de estado, estados incertos, pontuações próximas do limiar e métricas por segmento/pasta. Pares observado/esperado conhecidos são analisados apenas para conferir os estados faltantes/extras anotados; não há julgamento do modo. Retorno 0: meta completa; 1: alguma meta/cobertura não atingida (incluindo ausência de exemplos acesos de 1A/1B), relatório salvo; 2: falha técnica. Nenhuma revisão manual ou retreinamento; não sobrescreve pesos, dados ou relatórios. Regressão do treino, não validação independente. Envie relatório antes de autorizar etapa 5.
+
+## Aprendizado por segmentos — etapa 5: teste de resistência sintético
+
+Com ODIN e anotador fechados, use o lote existente e a auditoria real da etapa 4:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_resilience.py" -v
+.\.venv\Scripts\python.exe -m odin_display.audit_segment_resilience --batch "reports/synthetic_defects/lote_20261209_141856" --audit "reports/segment_audit/audit_20261210_071457.json" --model-dir reports/segment_v1 --report "reports/segment_resilience/audit_$(Get-Date -Format yyyyMMdd_HHmmss).json"
+```
+
+Verifica manifesto, hashes V e origens/doadores, triagem estrutural automática, checkpoint e regressão real antes do lote. Não exige goal_met da etapa 4 por ausência de exemplos acesos de 1A/1B, mas exige todos os estados conhecidos corretos e estabilidade. Avalia 390 candidatos se todos passarem, 30 estados por imagem. Separar alterados/preservados, resultados por tipo/modo/segmento/origem, casos HI sem I, falsa previsão totalmente apagada e comparação experimental com padrão original fornecido pelo manifesto. Estados de referência nulos (dim) não pontuam; reportar distribuição de previsões e redução de score sem tratar como detector de luminosidade. Conhecidos incertos são falhas. Cobertura de alterações e dois estados por segmento reportada separadamente, inclusive exemplos ausentes. Retorno 0: meta completa experimental, 1: falhas/cobertura incompleta/referências alteradas indeterminadas, relatório salvo; 2: erro técnico. Não treina nem altera qualquer modelo, fotos, banco ou inspeção. Sintéticos derivados das fotos de treino não comprovam generalização física nem julgamento temporal. Envie o JSON antes de decidir próximos passos.
