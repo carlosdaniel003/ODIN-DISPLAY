@@ -158,3 +158,7 @@ A marca em ui_header.py reproduz a geometria original AOI em coordenadas de 24 u
 ui_identity.py reutiliza paint_odin_mark para ícones Qt e ICO multirresolução local; configura AppUserModelID antes de QApplication e exporta atalho somente por CLI explícita, via windows_shortcut.py (IShellLinkW/IPersistFile, sem PowerShell). windows_taskbar.py adapta o IPropertyStore do AOI para o ID próprio e caminho de main.py do DISPLAY; falhas do Shell preservam ícone Qt. assets/odin-mark.svg guarda a mesma marca dourada para favicon futuro, sem servidor HTTP. Não modifica captura, inferência ou persistência operacional.
 
 windows_shortcut.py isola a criação nativa de .lnk, usa HRESULT e libera as interfaces COM; não eleva privilégios, não altera políticas. A CLI usa QStandardPaths e informa falhas sem traceback para erros esperados. Teste real Windows usa somente diretório temporário.
+
+## Inicialização visual
+
+boot_splash.py contém apenas arte Qt adaptada da splash AOI e reutiliza mark_image para a logo dourada. startup.py importa dependências já utilizadas pelo programa e prepara o registro/módulos em QThread temporária, sem instanciar câmera, widgets ou modelos. A GUI recebe progresso por sinal; MainWindow é construída exclusivamente na thread principal e exibida em tela cheia antes de ocultar o HUD. O timer decorativo é parado ao concluir/falhar, sem atrasos artificiais. main.py mantém QSettings e identidade do atalho. Pesos, regras de frescor, câmera e ciclo não mudam.

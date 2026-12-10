@@ -1,0 +1,96 @@
+"""Real startup milestones; no checkpoint preload or artificial delay."""
+from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
+from PyQt6.QtWidgets import QMessageBox
+
+from .boot_splash import BootSplash
+from .ui_identity import WINDOW_TITLE
+
+
+def prepare_startup(progress):
+    # These dependencies were already imported by the main window.
+    progress(0, "CARREGANDO BIBLIOTECAS DE VISÃO")
+    import numpy
+    import cv2
+
+    progress(30, "PREPARANDO CHECKS HI · BT · USB · FM · AUX")
+    from .expert_registry import ExpertRegistry
+    registry = ExpertRegistry()
+    for check in registry.available_checks:
+        registry.spec(check)
+
+    progress(50, "PREPARANDO MÓDULOS DE SEGMENTOS")
+    from .check_segment_guard import CheckSegmentGuard
+    from .segment_defect_detail import SegmentDefectDetail
+    # Import only: model loading stays lazy in the existing inference workers.
+    progress(80, "PREPARANDO INTERFACE")
+
+
+class StartupWorker(QThread):
+    progress = pyqtSignal(int, str)
+
+    def __init__(self, prepare, parent=None):
+        super().__init__(parent)
+        self.prepare = prepare
+        self.error = None
+
+    def run(self):
+        try:
+            self.prepare(self.progress.emit)
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+
+
+class StartupSequence(QObject):
+    def __init__(self, app, window_factory, *, prepare=prepare_startup):
+        super().__init__(app)
+        self.app = app
+        self.window_factory = window_factory
+        self.splash = BootSplash()
+        self.worker = StartupWorker(prepare, self)
+        self.worker.progress.connect(self.splash.set_progress)
+        self.worker.finished.connect(self._prepare_window)
+        self.timer = QTimer(self)
+        self.timer.setInterval(50)
+        self.timer.timeout.connect(self.splash.animate_radar)
+        self.app.aboutToQuit.connect(self._wait_for_worker)
+        self.window = None
+        self.started = False
+
+    def start(self):
+        if self.started:
+            return
+        self.started = True
+        self.splash.center_on_screen()
+        self.splash.show()
+        self.splash.repaint()
+        self.timer.start()
+        QTimer.singleShot(0, self.worker.start)
+
+    def _wait_for_worker(self):
+        self.timer.stop()
+        if self.worker.isRunning():
+            self.worker.wait()
+
+    def _fatal(self, error):
+        self.timer.stop()
+        QMessageBox.critical(self.splash, WINDOW_TITLE,
+                             f"Não foi possível iniciar o ODIN DISPLAY:\n{error}")
+        self.splash.hide()
+        self.app.exit(1)
+
+    def _prepare_window(self):
+        if self.worker.error is not None:
+            self._fatal(self.worker.error)
+            return
+        self.splash.set_progress(80, "PREPARANDO INTERFACE")
+        self.splash.repaint()
+        try:
+            self.window = self.window_factory()
+        except Exception as exc:
+            self._fatal(f"{type(exc).__name__}: {exc}")
+            return
+        self.timer.stop()
+        self.splash.set_progress(100, "INTERFACE PRONTA")
+        self.splash.repaint()
+        self.window.showFullScreen()
+        self.splash.hide()
