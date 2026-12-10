@@ -146,3 +146,5 @@ MainWindow mantém configuração, rotação horária de 90° e fotografia. Came
 ## Tema e layout responsivo
 
 ui_theme.py concentra o tema Qt; MainWindow adapta apenas a direção do QBoxLayout e espaçamentos pelo tamanho lógico da janela. QScrollArea preserva acesso aos painéis em janelas reduzidas; NeuralResultPanel reserva altura para duas linhas nos cartões e SegmentViewPanel ajusta apenas a altura do esquema. Nenhuma reconstrução de sessão, worker ou snapshot durante resize. Geometria da prévia e coordenadas de inspeção inalteradas.
+
+ui_header.py desenha apenas emblema e trilhas estáticas; ui_theme.py centraliza estilos. MainWindow guarda modo/geometria pré-tela cheia e evita reaplicar estilo responsivo a cada resize dentro do mesmo modo. CameraSettingsDialog usa área útil da tela do pai, conteúdo em QScrollArea e ação de fechamento externa; layout de ações muda direção sem recriar controles nem sessão. Nenhuma alteração de inferência ou configuração de hardware.

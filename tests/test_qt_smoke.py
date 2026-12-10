@@ -8,6 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication, QPushButton, QBoxLayout
 
 from odin_display.window import MainWindow
+from odin_display.camera_settings import CameraSettingsDialog
+from odin_display.view_geometry import FULL_ROI
 
 
 class QtSmokeTests(unittest.TestCase):
@@ -69,7 +71,7 @@ class QtSmokeTests(unittest.TestCase):
             try:
                 window.show()
                 window.neural_panel.set_check("BT", ("HI",), rejected=True)
-                window.neural_panel.set_event("PLACA REPROVADA — NG\\nAGUARDANDO DISPLAY APAGADO (OFF)", "NG")
+                window.neural_panel.set_event("PLACA REPROVADA — NG\nAGUARDANDO DISPLAY APAGADO (OFF)", "NG")
                 for width, height in ((1920, 1080), (1366, 768), (1024, 600), (800, 600)):
                     window.resize(width, height)
                     self.app.processEvents()
@@ -79,9 +81,68 @@ class QtSmokeTests(unittest.TestCase):
                     for card in window.neural_panel.check_cards.values():
                         self.assertGreaterEqual(card.height(), 2 * card.fontMetrics().lineSpacing() + 6)
                     self.assertTrue(window.workspace_scroll.widgetResizable())
-                    self.assertEqual(window.neural_panel.check_cards["BT"].text(), "BT\\nREPROVADO")
+                    self.assertEqual(window.neural_panel.check_cards["BT"].text(), "BT\nREPROVADO")
                     self.assertGreaterEqual(window.video.minimumHeight(), 100)
             finally:
+                window.close()
+                self.app.processEvents()
+
+    def test_fullscreen_restores_maximized_and_windowed_states(self):
+        with patch("odin_display.camera.CameraSession.devices", return_value=[]):
+            window = MainWindow()
+            try:
+                window.showFullScreen()
+                self.app.processEvents()
+                window._toggle_fullscreen()
+                self.app.processEvents()
+                self.assertTrue(window.isMaximized())
+                window._toggle_fullscreen()
+                self.app.processEvents()
+                self.assertTrue(window.isFullScreen())
+                window._toggle_fullscreen()
+                self.app.processEvents()
+                self.assertTrue(window.isMaximized())
+                window.showNormal()
+                window.resize(700, 500)
+                self.app.processEvents()
+                size = window.size()
+                window._toggle_fullscreen()
+                self.app.processEvents()
+                window._toggle_fullscreen()
+                self.app.processEvents()
+                self.assertFalse(window.isFullScreen())
+                self.assertFalse(window.isMaximized())
+                self.assertEqual(window.size(), size)
+            finally:
+                window.close()
+                self.app.processEvents()
+
+    def test_camera_settings_fit_and_keep_close_button_accessible(self):
+        with patch("odin_display.camera.CameraSession.devices", return_value=[]):
+            window = MainWindow()
+            dialog = CameraSettingsDialog(window.camera, lambda key: None,
+                                          None, 0, FULL_ROI, window)
+            try:
+                dialog.show()
+                self.app.processEvents()
+                area = window.screen().availableGeometry()
+                self.assertLessEqual(dialog.height(), area.height())
+                self.assertLessEqual(dialog.width(), area.width())
+                dialog.resize(420, 400)
+                self.app.processEvents()
+                self.assertEqual(dialog.geometry_actions.direction(),
+                                 QBoxLayout.Direction.TopToBottom)
+                self.assertTrue(dialog.scroll.widgetResizable())
+                self.assertTrue(dialog.close_button.isVisible())
+                self.assertLessEqual(dialog.close_button.geometry().bottom(),
+                                     dialog.height())
+                self.assertGreater(dialog.scroll.verticalScrollBar().maximum(), 0)
+                dialog.resize(700, 650)
+                self.app.processEvents()
+                self.assertEqual(dialog.geometry_actions.direction(),
+                                 QBoxLayout.Direction.LeftToRight)
+            finally:
+                dialog.reject()
                 window.close()
                 self.app.processEvents()
 

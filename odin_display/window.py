@@ -27,6 +27,7 @@ from .camera_policy import candidates, choose, classify
 
 
 from .ui_theme import STYLE
+from .ui_header import OdinMark, CircuitTrace
 
 
 def rotation_icon():
@@ -48,6 +49,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("ODIN DISPLAY")
         self.setStyleSheet(STYLE)
         self.resize(1100, 720)
+        self._fullscreen_restore_maximized = True
+        self._fullscreen_geometry = None
+        self._layout_mode = None
         self._settings = QSettings()
         self._desktop = desktop_hint()
         self._listed = []
@@ -70,18 +74,23 @@ class MainWindow(QMainWindow):
         header_frame.setObjectName("header")
         header = QHBoxLayout(header_frame)
         header.setContentsMargins(8, 4, 8, 5)
-        brand = QLabel('ODIN - <span style="color:#64d4ed">DISPLAY</span>')
+        header.setSpacing(10)
+        header.addWidget(OdinMark())
+        identity = QVBoxLayout()
+        identity.setSpacing(0)
+        brand = QLabel('ODIN - <span style="color:#63cde7">DISPLAY</span>')
         brand.setObjectName("brand")
-        subtitle = QLabel("OBSERVADOR DIGITAL INTELIGENTE  /  INSPEÇÃO NEURAL EXPERIMENTAL")
+        subtitle = QLabel("OBSERVADOR DIGITAL INTELIGENTE")
         subtitle.setObjectName("subtitle")
-        subtitle.setWordWrap(True)
-        header.addWidget(brand)
-        header.addWidget(subtitle, 1)
-        circuit = QFrame()
-        circuit.setMinimumWidth(0)
-        circuit.setFixedHeight(2)
-        circuit.setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #102c3b,stop:1 #64d4ed);")
-        header.addWidget(circuit, 1)
+        identity.addWidget(brand)
+        identity.addWidget(subtitle)
+        header.addLayout(identity)
+        header.addWidget(CircuitTrace(), 1)
+        self.header_mode = QLabel("INSPEÇÃO NEURAL EXPERIMENTAL")
+        self.header_mode.setObjectName("subtitle")
+        self.header_mode.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.header_mode.setWordWrap(True)
+        header.addWidget(self.header_mode)
         layout.addWidget(header_frame)
 
         toolbar = QFrame()
@@ -110,6 +119,7 @@ class MainWindow(QMainWindow):
 
         viewport = QWidget()
         viewport.setMinimumHeight(140)
+        viewport.setStyleSheet('background:#040a10;')
         self.stack = QStackedLayout(viewport)
         self.stack.setContentsMargins(0, 0, 0, 0)
         self.video = LivePreview()
@@ -167,8 +177,9 @@ class MainWindow(QMainWindow):
         self.details.setObjectName("details")
         self.status.setWordWrap(True)
         self.details.setWordWrap(True)
-        footer.addWidget(self.status, 1)
-        footer.addWidget(self.details)
+        self.details.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        footer.addWidget(self.status, 2)
+        footer.addWidget(self.details, 3)
         layout.addWidget(footer_frame)
 
         self.camera = CameraSession(self)
@@ -190,6 +201,7 @@ class MainWindow(QMainWindow):
         self._shortcuts = []
         for key in ("Esc", "F11"):
             shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
             shortcut.activated.connect(self._toggle_fullscreen)
             self._shortcuts.append(shortcut)
         restart = QShortcut(QKeySequence("F2"), self)
@@ -205,11 +217,15 @@ class MainWindow(QMainWindow):
 
     def _adapt_layout(self):
         stacked = self.width() < 940
+        compact = self.height() < 820
+        mode = (stacked, compact)
+        if mode == self._layout_mode:
+            return
+        self._layout_mode = mode
         direction = (QBoxLayout.Direction.TopToBottom if stacked
                      else QBoxLayout.Direction.LeftToRight)
         if self.workspace.direction() != direction:
             self.workspace.setDirection(direction)
-        compact = self.height() < 820
         self._root_layout.setSpacing(6 if compact else 10)
         self.neural_panel.set_compact(compact)
         self.segment_view.set_compact(compact)
@@ -246,7 +262,7 @@ class MainWindow(QMainWindow):
         self.defect_detail.request(image)
         frozen = self.video.is_frozen
         self.camera_heading.setText("IMAGEM CONGELADA — NG" if frozen else "CÂMERA AO VIVO")
-        self.camera_panel.setStyleSheet("QFrame#cameraPanel {border-color:#a85c70;}" if frozen else "")
+        self.camera_panel.setStyleSheet("QFrame#cameraPanel {border-color:#aa7282;}" if frozen else "")
         for button in self._camera_buttons:
             button.setEnabled(not frozen and bool(self.camera.active_id))
         self.config_button.setEnabled(not frozen or not self.camera.active_id)
@@ -356,8 +372,15 @@ class MainWindow(QMainWindow):
             self._cancel_roi()
             return
         if self.isFullScreen():
-            self.showNormal()
+            if self._fullscreen_restore_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+                if self._fullscreen_geometry is not None:
+                    self.restoreGeometry(self._fullscreen_geometry)
         else:
+            self._fullscreen_restore_maximized = self.isMaximized()
+            self._fullscreen_geometry = None if self.isMaximized() else self.saveGeometry()
             self.showFullScreen()
 
     def closeEvent(self, event):

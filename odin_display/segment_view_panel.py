@@ -4,7 +4,7 @@ from PyQt6.QtGui import QColor,QPainter,QPen,QFont
 from PyQt6.QtWidgets import QFrame,QLabel,QVBoxLayout,QWidget
 
 from .display_patterns import NAMES
-from .ui_theme import PANEL_STYLE, BACKGROUND
+from .ui_theme import PANEL_STYLE, BACKGROUND, SECTION_STYLE
 
 COLORS={"on":("#166534","#bbf7d0"),"off":("#29384b","#cbd5e1"),
         "uncertain":("#92400e","#ffedd5"),"missing":("#fbbf24","#422006"),
@@ -67,7 +67,7 @@ class SegmentViewPanel(QFrame):
         layout.setContentsMargins(10,6,10,6)
         layout.setSpacing(4)
         self.title=QLabel("VISÃO NEURAL — ODIN SEGMENT V3")
-        self.title.setStyleSheet("color:#67e8f9;font-weight:700;font-size:12px")
+        self.title.setStyleSheet(SECTION_STYLE)
         layout.addWidget(self.title)
         self.diagram=SegmentDiagram(self)
         layout.addWidget(self.diagram)
