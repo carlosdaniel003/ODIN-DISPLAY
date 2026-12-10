@@ -13,7 +13,7 @@ def _create_window(icon, icon_path):
     # Heavy interface imports happen only after the splash becomes visible.
     from odin_display.window import MainWindow
 
-    window = MainWindow()
+    window = MainWindow(prepare_camera=True)
     window.setWindowIcon(icon)
     if icon_path is not None:
         window._taskbar_identity = attach_taskbar_identity(window, icon_path)

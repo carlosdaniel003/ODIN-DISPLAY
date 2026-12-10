@@ -19,7 +19,7 @@ BRAND_SUBTITLE = "OBSERVADOR DIGITAL INTELIGENTE"
 DESIGN_WIDTH = 800
 DESIGN_HEIGHT = 450
 STAGES = (("Bibliotecas", 0, 30), ("CHECKS", 30, 50),
-          ("Segmentos", 50, 80), ("Interface", 80, 100))
+          ("Segmentos", 50, 80), ("Interface", 80, 90), ("Câmera", 90, 100))
 
 
 def splash_geometry(available: QRect) -> QRect:
@@ -181,7 +181,7 @@ class BootSplash(QWidget):
         self._text(p, (664, 319, 82, 34), f"{self.progress:02d}%", 23, CYAN,
                    bold=True)
         for i, (stage, lower, upper) in enumerate(STAGES):
-            x = 48 + i * 188
+            x = 28 + i * 150
             done = self.progress >= upper
             active = lower <= self.progress < upper
             color = CYAN if done or active else "#716448"
@@ -194,7 +194,7 @@ class BootSplash(QWidget):
             elif active:
                 p.setBrush(QColor(CYAN))
                 p.drawEllipse(QPointF(x+12, 371), 3, 3)
-            self._text(p, (x+25, 360, 150, 22), stage, 13,
+            self._text(p, (x+25, 360, 120, 22), stage, 13,
                        WHITE if active or done else MUTED)
 
     def paintEvent(self, event):

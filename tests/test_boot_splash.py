@@ -1,16 +1,18 @@
 """Startup presentation tests; no camera, weights or real desktop required."""
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, PropertyMock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QRect, QThread
+from PyQt6.QtCore import QRect, QThread, pyqtSignal
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from odin_display.boot_splash import BootSplash, splash_geometry
 from odin_display.startup import StartupSequence, prepare_startup
+from odin_display.window import MainWindow
+from PyQt6.QtTest import QSignalSpy
 
 
 class SplashTests(unittest.TestCase):
@@ -50,10 +52,19 @@ class SplashTests(unittest.TestCase):
             calls.append("prepare")
             progress(80, "PREPARANDO INTERFACE")
 
+        class FakeWindow(QWidget):
+            startup_camera_ready = pyqtSignal(bool)
+
+            def begin_startup_camera(self):
+                calls.append("camera")
+
+            def finish_startup_camera(self):
+                calls.append("finish")
+
         def factory():
             self.assertEqual(QThread.currentThread(), self.app.thread())
             calls.append("window")
-            return QWidget()
+            return FakeWindow()
 
         sequence = StartupSequence(self.app, factory, prepare=prepare)
         try:
@@ -63,8 +74,14 @@ class SplashTests(unittest.TestCase):
                 if sequence.window is not None:
                     break
                 QTest.qWait(10)
-            self.assertEqual(calls, ["prepare", "window"])
+            self.assertEqual(calls, ["prepare", "window", "camera"])
             self.assertIsNotNone(sequence.window)
+            self.assertTrue(sequence.splash.isVisible())
+            self.assertFalse(sequence.window.isVisible())
+            self.assertEqual(sequence.splash.progress, 90)
+            sequence.window.startup_camera_ready.emit(True)
+            self.app.processEvents()
+            self.assertEqual(calls, ["prepare", "window", "camera", "finish"])
             self.assertEqual(sequence.splash.progress, 100)
             self.assertFalse(sequence.splash.isVisible())
             self.assertFalse(sequence.timer.isActive())
@@ -76,6 +93,46 @@ class SplashTests(unittest.TestCase):
                 sequence.window.close()
             sequence.deleteLater()
             self.app.processEvents()
+
+    def test_startup_without_camera_releases_splash(self):
+        with patch("odin_display.camera.CameraSession.devices", return_value=[]):
+            window = MainWindow(prepare_camera=True)
+            try:
+                ready = QSignalSpy(window.startup_camera_ready)
+                window.begin_startup_camera()
+                self.assertEqual(len(ready), 1)
+                self.assertFalse(ready[0][0])
+                window.finish_startup_camera()
+                self.assertFalse(window.neural_live.timer.isActive())
+            finally:
+                window.close()
+                self.app.processEvents()
+
+    def test_existing_session_reused_on_first_frame(self):
+        with patch("odin_display.camera.CameraSession.devices", return_value=[]):
+            window = MainWindow(prepare_camera=True)
+            try:
+                ready = QSignalSpy(window.startup_camera_ready)
+                camera = window.camera
+                with patch.object(window, "refresh") as refresh, \
+                     patch.object(window, "_save_profile"), \
+                     patch.object(window, "_resume_neural") as resume:
+                    window.begin_startup_camera()
+                    window.begin_startup_camera()
+                    refresh.assert_called_once_with()
+                    window._show_frame(660, 200, 42.)
+                    self.assertEqual(len(ready), 1)
+                    self.assertTrue(ready[0][0])
+                    self.assertFalse(window.neural_live.timer.isActive())
+                    with patch.object(type(camera), "active_id", new_callable=PropertyMock, return_value="usb"):
+                        window.finish_startup_camera()
+                        window.finish_startup_camera()
+                    self.assertIs(window.camera, camera)
+                    resume.assert_called_once_with()
+                    refresh.assert_called_once_with()
+            finally:
+                window.close()
+                self.app.processEvents()
 
 
 if __name__ == "__main__":

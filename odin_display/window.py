@@ -1,5 +1,5 @@
 """Full-screen operator interface and composition."""
-from PyQt6.QtCore import QSettings, Qt, QTimer, QPointF
+from PyQt6.QtCore import QSettings, Qt, QTimer, QPointF, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut
 from datetime import datetime
 from pathlib import Path
@@ -44,7 +44,9 @@ def rotation_icon():
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    startup_camera_ready = pyqtSignal(bool)
+
+    def __init__(self, *, prepare_camera=False):
         super().__init__()
         self.setWindowTitle("ODIN DISPLAY")
         self.setStyleSheet(STYLE)
@@ -56,6 +58,9 @@ class MainWindow(QMainWindow):
         self._desktop = desktop_hint()
         self._listed = []
         self._closing = False
+        self._startup_pending = prepare_camera
+        self._startup_started = False
+        self._startup_reported = False
         self._camera_dialog_open = False
         self._profile_id = None
         self._roi_size = None
@@ -208,7 +213,28 @@ class MainWindow(QMainWindow):
         restart.activated.connect(self._resume_neural)
         self._shortcuts.append(restart)
         self._adapt_layout()
-        QTimer.singleShot(0, self.refresh)
+        if not prepare_camera:
+            QTimer.singleShot(0, self.refresh)
+
+    def begin_startup_camera(self):
+        """Open the normal camera session while the startup HUD is visible."""
+        if not self._startup_pending or self._startup_started:
+            return
+        self._startup_started = True
+        self.refresh()
+
+    def _report_startup_camera(self, ready):
+        if self._startup_pending and not self._startup_reported:
+            self._startup_reported = True
+            self.startup_camera_ready.emit(ready)
+
+    def finish_startup_camera(self):
+        """Keep the existing stream and enable inspection only after display."""
+        if not self._startup_pending:
+            return
+        self._startup_pending = False
+        if self.camera.active_id and self._roi_size is not None and self.stack.currentWidget() is self.video:
+            self._resume_neural()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -231,7 +257,7 @@ class MainWindow(QMainWindow):
         self.segment_view.set_compact(compact)
 
     def refresh(self):
-        if self._closing:
+        if self._closing or (self._startup_pending and not self._startup_started):
             return
         devices = self.camera.devices()
         self._listed = candidates(devices)
@@ -327,6 +353,7 @@ class MainWindow(QMainWindow):
         self._timeout.start()
         if not self.camera.open(device_id, self._format, self._focus, self._focus_target()):
             self._timeout.stop()
+            self._report_startup_camera(False)
 
     def _show_status(self, message):
         self._cancel_roi()
@@ -340,6 +367,7 @@ class MainWindow(QMainWindow):
         self.details.setText("ESC / F11 — tela cheia")
         if not self.camera.active_id:
             self._timeout.stop()
+            self._report_startup_camera(False)
 
     def _show_frame(self, width, height, elapsed):
         self._timeout.stop()
@@ -355,13 +383,14 @@ class MainWindow(QMainWindow):
         if self.video.selecting:
             self.photo_button.setEnabled(False)
             self.neural_live.pause("AJUSTANDO RECORTE")
-        elif not self._camera_dialog_open:
+        elif not self._camera_dialog_open and not self._startup_pending:
             self.neural_live.start()
         self.stack.setCurrentWidget(self.video)
         current = next((d for d in self._listed if d.id == self.camera.active_id), None)
         self.status.setText("CÂMERA ATIVA  •  " + (current.name if current else ""))
         timing = f"  |  abertura: {elapsed:.0f} ms" if elapsed >= 0 else ""
         self.details.setText(f"{width} × {height}{timing}  |  {self.camera.focus_description}  |  ESC / F11")
+        self._report_startup_camera(True)
 
     def _no_frame(self):
         self.camera.close()
@@ -477,7 +506,7 @@ class MainWindow(QMainWindow):
         self._resume_neural()
 
     def _resume_neural(self):
-        if self._capture_geometry() is not None and not self._camera_dialog_open:
+        if not self._startup_pending and self._capture_geometry() is not None and not self._camera_dialog_open:
             self.neural_live.start(after_token=self.camera.frame_id)
         else:
             self.neural_live.pause("AGUARDANDO CÂMERA")
@@ -566,7 +595,7 @@ class MainWindow(QMainWindow):
 
     def _capture_geometry(self):
         """Camera-only identity; no calibration or recipe lookup."""
-        if self._closing or self._camera_dialog_open or not self.camera.active_id or self._roi_size is None or self.video.selecting:
+        if self._closing or self._startup_pending or self._camera_dialog_open or not self.camera.active_id or self._roi_size is None or self.video.selecting:
             return None
         return (self.camera.active_id, self._roi_size, self.camera.requested_format,
                 self.video.rotation, tuple(self.video.roi))

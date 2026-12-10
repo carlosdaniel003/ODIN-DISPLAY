@@ -1,5 +1,5 @@
 """Real startup milestones; no checkpoint preload or artificial delay."""
-from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import QMessageBox
 
 from .boot_splash import BootSplash
@@ -55,6 +55,11 @@ class StartupSequence(QObject):
         self.app.aboutToQuit.connect(self._wait_for_worker)
         self.window = None
         self.started = False
+        self._camera_wait = QTimer(self)
+        self._camera_wait.setSingleShot(True)
+        self._camera_wait.setInterval(10000)
+        self._camera_wait.timeout.connect(self._camera_deadline)
+        self._finished = False
 
     def start(self):
         if self.started:
@@ -68,11 +73,15 @@ class StartupSequence(QObject):
 
     def _wait_for_worker(self):
         self.timer.stop()
+        self._camera_wait.stop()
         if self.worker.isRunning():
             self.worker.wait()
 
     def _fatal(self, error):
         self.timer.stop()
+        self._camera_wait.stop()
+        if self.window is not None:
+            self.window.close()
         QMessageBox.critical(self.splash, WINDOW_TITLE,
                              f"Não foi possível iniciar o ODIN DISPLAY:\n{error}")
         self.splash.hide()
@@ -89,8 +98,30 @@ class StartupSequence(QObject):
         except Exception as exc:
             self._fatal(f"{type(exc).__name__}: {exc}")
             return
+        self.splash.set_progress(90, "INICIALIZANDO CÂMERA USB")
+        self.splash.repaint()
+        self.window.startup_camera_ready.connect(
+            self._show_window, Qt.ConnectionType.QueuedConnection)
+        self._camera_wait.start()
+        try:
+            self.window.begin_startup_camera()
+        except Exception as exc:
+            self._fatal(f"{type(exc).__name__}: {exc}")
+
+    def _camera_deadline(self):
+        # Bound the splash even if the device list changes repeatedly.
+        # The existing camera timeout/recovery still owns the live session.
+        self._show_window(False)
+
+    def _show_window(self, camera_ready):
+        if self._finished:
+            return
+        self._finished = True
+        self._camera_wait.stop()
         self.timer.stop()
-        self.splash.set_progress(100, "INTERFACE PRONTA")
+        message = "CÂMERA PRONTA" if camera_ready else "INTERFACE PRONTA · VERIFIQUE A CÂMERA"
+        self.splash.set_progress(100, message)
         self.splash.repaint()
         self.window.showFullScreen()
         self.splash.hide()
+        self.window.finish_startup_camera()
