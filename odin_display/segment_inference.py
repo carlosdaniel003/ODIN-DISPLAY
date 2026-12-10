@@ -12,10 +12,17 @@ from .train_segments import THRESHOLD
 
 
 class SegmentPredictor:
-    def __init__(self,path,expected_sha256):
+    def __init__(self,path,expected_sha256,*,architecture="OdinSegmentV1"):
         import torch
         from .neural_model import tensor
         from .segment_model import ARCHITECTURE,SegmentNet
+        if architecture=="OdinSegmentV2":
+            from .segment_model_v2 import ARCHITECTURE,SegmentNetV2
+            factory=SegmentNetV2
+        elif architecture==ARCHITECTURE:
+            factory=SegmentNet
+        else:
+            raise ValueError("Arquitetura de segmentos não suportada.")
         raw=Path(path).read_bytes()
         self.sha256=sha256(raw).hexdigest()
         if self.sha256!=expected_sha256:
@@ -27,12 +34,12 @@ class SegmentPredictor:
                 or tuple(checkpoint.get("segments",()))!=NAMES
                 or tuple(checkpoint.get("input_size",()))!=SIZE
                 or checkpoint.get("threshold")!=THRESHOLD):
-            raise ValueError("Contrato OdinSegmentV1 incompatível.")
+            raise ValueError("Contrato "+ARCHITECTURE+" incompatível.")
         self.training_support=checkpoint["training_support"]
         torch.set_num_threads(min(4,torch.get_num_threads()))
         self.threads=torch.get_num_threads()
         self._torch,self._tensor=torch,tensor
-        self._model=SegmentNet()
+        self._model=factory()
         self._model.load_state_dict(checkpoint["state_dict"],strict=True)
         if any(not torch.isfinite(v).all().item() for v in self._model.state_dict().values()):
             raise ValueError("Pesos neurais não finitos.")

@@ -284,3 +284,14 @@ Com ODIN e anotador fechados, use o lote existente e a auditoria real da etapa 4
 ```
 
 Verifica manifesto, hashes V e origens/doadores, triagem estrutural automática, checkpoint e regressão real antes do lote. Não exige goal_met da etapa 4 por ausência de exemplos acesos de 1A/1B, mas exige todos os estados conhecidos corretos e estabilidade. Avalia 390 candidatos se todos passarem, 30 estados por imagem. Separar alterados/preservados, resultados por tipo/modo/segmento/origem, casos HI sem I, falsa previsão totalmente apagada e comparação experimental com padrão original fornecido pelo manifesto. Estados de referência nulos (dim) não pontuam; reportar distribuição de previsões e redução de score sem tratar como detector de luminosidade. Conhecidos incertos são falhas. Cobertura de alterações e dois estados por segmento reportada separadamente, inclusive exemplos ausentes. Retorno 0: meta completa experimental, 1: falhas/cobertura incompleta/referências alteradas indeterminadas, relatório salvo; 2: erro técnico. Não treina nem altera qualquer modelo, fotos, banco ou inspeção. Sintéticos derivados das fotos de treino não comprovam generalização física nem julgamento temporal. Envie o JSON antes de decidir próximos passos.
+
+## Aprendizado por segmentos — etapa 5.1: ODIN SEGMENT V2
+
+Com ODIN e anotador fechados:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_refinement.py" -v
+.\.venv\Scripts\python.exe -m odin_display.train_segment_v2 --batch "reports/synthetic_defects/lote_20261209_141856" --audit "reports/segment_resilience/audit_20261210_072214.json" --epochs 300 --output reports/segment_v2
+```
+
+V2 nasce com pesos novos e janelas nativas 48x32 (verticais transpostas) para reduzir contexto vizinho. Valida dados e relatório V1 e aplica triagem automática; divisão por origem/doador fixa seed 42, 227 treino/75 reserva/88 cruzados no lote anterior, 23 reais treino/5 reserva; números são verificados no relatório. BCE mascarada balanceada, peso adicional de faltas/extras/reais e erros online de treino; nenhuma seleção pela reserva. Até 300 épocas, batch 8, parada após cinco épocas perfeitas no treino. Reabre candidato salvo e avalia real completo e reservado, sintéticos separados e completos, comparação V1 por subconjunto e latência. Dim desconhecido não vira apagado. Retorno 0: metas e cobertura completa, 1: candidato salvo com metas ou cobertura pendentes, 2: erro técnico. Saída reports/segment_v2/segment_model.pt e report.json, diretório novo obrigatório. Reserva por hash já observada na V1, não teste cego/físico. Preservar V1, cinco especialistas e julgamento. Envie report.json antes de avançar.
