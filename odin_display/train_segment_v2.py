@@ -44,7 +44,7 @@ def training_quality(probs,labels,changed,real):
     return key,rates
 
 
-def fit(examples_,epochs,seed,batch_size):
+def fit(examples_,epochs,seed,batch_size,*,parent_state=None):
     import numpy as np
     import torch
     from .neural_model import tensor
@@ -54,6 +54,10 @@ def fit(examples_,epochs,seed,batch_size):
     changed=torch.tensor([s.changed for s in examples_],dtype=torch.bool)
     real=torch.tensor([s.real for s in examples_],dtype=torch.bool)
     weights=training_weights(labels,changed,real)
+    refining=parent_state is not None
+    if refining:
+        from .segment_final_refinement import refine_weights,margin_loss,training_stress_views,selection_key
+        weights=refine_weights(labels,changed,weights)
     indices=torch.isfinite(labels).any(1).nonzero().flatten().numpy()
     if not len(indices):
         raise ValueError("Sem exemplos rotulados.")
@@ -61,13 +65,32 @@ def fit(examples_,epochs,seed,batch_size):
     torch.set_num_threads(min(4,torch.get_num_threads()))
     rng=np.random.default_rng(seed)
     model=SegmentNetV2()
-    opt=torch.optim.AdamW(model.parameters(),lr=.002)
-    scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(opt,T_max=epochs,eta_min=.0002)
+    if refining:
+        model.load_state_dict(parent_state,strict=True)
+    opt=torch.optim.AdamW(model.parameters(),lr=.00025 if refining else .002)
+    scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(opt,T_max=epochs,
+                                                        eta_min=.00002 if refining else .0002)
     inputs=torch.stack([tensor(s.pixels) for s in examples_])
     best=None
     best_state=None
     history=[]
     consecutive=0
+    if refining:
+        views=training_stress_views(examples_)
+        def probabilities(values):
+            model.eval()
+            with torch.inference_mode():
+                p=torch.cat([model(x).sigmoid() for x in values.split(batch_size)])
+            if not torch.isfinite(p).all():
+                raise ValueError("Scores não finitos.")
+            return p
+        best,rates=selection_key(probabilities(inputs),[probabilities(v) for v in views],
+                                  labels,changed,real,training_quality)
+        best_epoch=0
+        best_state={k:v.detach().clone() for k,v in model.state_dict().items()}
+        history.append({"epoch":0,"loss":None,"known_accuracy":best[2],
+                        "worst_group":best[0],"stress_worst_group":best[3],
+                        "stress_min_accuracy":best[4],"margin_p01":best[5],**rates})
     for epoch in range(1,epochs+1):
         model.train()
         order=rng.permutation(indices)
@@ -77,7 +100,10 @@ def fit(examples_,epochs,seed,batch_size):
             x=torch.stack([tensor(examples_[i].pixels,rng) if rng.random()<.5 else inputs[i] for i in idx])
             opt.zero_grad()
             logits=model(x)
-            loss=masked_bce(logits,labels[idx],focus_weights(logits,labels[idx],weights[idx]))
+            focused=focus_weights(logits,labels[idx],weights[idx])
+            loss=masked_bce(logits,labels[idx],focused)
+            if refining:
+                loss=loss+.25*margin_loss(logits,labels[idx],focused)
             if not torch.isfinite(loss):
                 raise ValueError("Perda não finita.")
             loss.backward()
@@ -89,29 +115,39 @@ def fit(examples_,epochs,seed,batch_size):
             probs=torch.cat([model(x).sigmoid() for x in inputs.split(batch_size)])
         if not torch.isfinite(probs).all():
             raise ValueError("Scores não finitos.")
-        key,rates=training_quality(probs,labels,changed,real)
+        if refining:
+            key,rates=selection_key(probs,[probabilities(v) for v in views],
+                                     labels,changed,real,training_quality)
+        else:
+            key,rates=training_quality(probs,labels,changed,real)
         if best is None or key>best:
             best=key
             best_epoch=epoch
             best_state={k:v.detach().clone() for k,v in model.state_dict().items()}
         row={"epoch":epoch,"loss":round(loss_sum/len(order),6),
              "known_accuracy":key[2],"worst_group":key[0],**rates}
+        if refining:
+            row.update(stress_worst_group=key[3],stress_min_accuracy=key[4],margin_p01=key[5])
         history.append(row)
         print(json.dumps(row),flush=True)
-        consecutive=consecutive+1 if key[2]==1. else 0
-        if consecutive>=5:
+        perfect=key[2]==1. and (not refining or key[4]==1.)
+        consecutive=consecutive+1 if perfect else 0
+        if consecutive>=5 and (not refining or epoch>=30):
             break
     return best_state,best_epoch,history,sum(p.numel() for p in model.parameters())
 
 
-def evaluate_split(rows,old):
+def evaluate_split(rows,old,parent=None):
     summary=summarize_cases(rows)
     previous=summarize_cases([old[r["file"]] for r in rows])
     hi=[r for r in rows if priority(r)]
-    return {"summary":summary,"v1_same_subset":previous,"by_kind":group_cases(rows,"kind"),
+    result={"summary":summary,"v1_same_subset":previous,"by_kind":group_cases(rows,"kind"),
             "by_mode":group_cases(rows,"mode"),"by_segment":segment_counts(rows),
             "dim":dim_summary(rows),"priority_hi":summarize_cases(hi),
             "latency":latency_stats([r["elapsed_ms"] for r in rows]),"images":rows}
+    if parent is not None:
+        result["v2_same_subset"]=summarize_cases([parent[r["file"]] for r in rows])
+    return result
 
 
 def goals(real,subsets,latency):
@@ -128,7 +164,7 @@ def goals(real,subsets,latency):
     return checks
 
 
-def train(dataset,database,batch,model_dir,audit_path,output,epochs=300,seed=42,batch_size=8):
+def train(dataset,database,batch,model_dir,audit_path,output,epochs=300,seed=42,batch_size=8,*,parent_dir=None):
     import torch
     from .segment_model_v2 import ARCHITECTURE
     from .segment_inference import SegmentPredictor
@@ -140,9 +176,19 @@ def train(dataset,database,batch,model_dir,audit_path,output,epochs=300,seed=42,
         raise ValueError("Saída nova separada e limite de 1–300 épocas exigidos.")
     data=prepare(dataset,database,batch,model_dir,audit_path)
     train_examples=examples(data["real_train"],data["train"],data["by_path"])
-    state,best_epoch,history,parameters=fit(train_examples,epochs,seed,batch_size)
     support=coverage(train_examples)
+    parent=None
+    if parent_dir is not None:
+        from .segment_final_refinement import load_parent,verify_parent,POLICY
+        parent_dir=Path(parent_dir).resolve()
+        if output.is_relative_to(parent_dir) or parent_dir.is_relative_to(output):
+            raise ValueError("Saída V3 deve preservar integralmente a V2.")
+        parent=load_parent(parent_dir,data,support,dataset,database,batch)
+    state,best_epoch,history,parameters=fit(train_examples,epochs,seed,batch_size,
+                                          parent_state=None if parent is None else parent["state"])
     def verify():
+        if parent is not None:
+            verify_parent(parent)
         _,_,manifest=load_batch(batch,dataset)
         if (manifest!=data["manifest_sha256"] or identity(read_samples(dataset,database))!=identity(data["real"])
                 or sha256((model_dir/"segment_model.pt").read_bytes()).hexdigest()!=data["v1_checkpoint_sha256"]
@@ -174,13 +220,16 @@ def train(dataset,database,batch,model_dir,audit_path,output,epochs=300,seed=42,
     real_reserved=summarize([scores[s.file] for s in data["real_reserved"]],data["real_reserved"])
     rows=evaluate_candidates(data["samples"],data["accepted"],predictor,scores)
     lookup={r["file"]:r for r in rows}
-    splits={name:evaluate_split([lookup[r["file"]] for r in data[name]],data["old"])
+    parent_rows=None if parent is None else parent["old"]
+    splits={name:evaluate_split([lookup[r["file"]] for r in data[name]],data["old"],parent_rows)
             for name in ("train","reserved","cross")}
-    full=evaluate_split(rows,data["old"])
+    full=evaluate_split(rows,data["old"],parent_rows)
     latency=latency_stats(timings+[r["elapsed_ms"] for r in rows])
     checks=goals(real_metrics,{"train":splits["train"],"reserved":splits["reserved"],"all":full},latency)
     checks["real_reserved_all_known_correct"]=real_reserved["known"]>0 and real_reserved["correct"]==real_reserved["known"]
     checks["all_candidates_screened"]=not data["rejected"]
+    if parent is not None:
+        checks["all_known_synthetic_correct"]=full["summary"]["all"]["known"]>0 and full["summary"]["all"]["correct"]==full["summary"]["all"]["known"]
     unsupported=[n for n,r in support.items() if not (r["on"] and r["off"])]
     verify()
     if sha256(checkpoint.read_bytes()).hexdigest()!=digest:
@@ -209,6 +258,16 @@ def train(dataset,database,batch,model_dir,audit_path,output,epochs=300,seed=42,
                            "Cruzados excluídos do treino e da reserva; avaliação apenas diagnóstica.",
                            "Dim com referência desconhecida não pontua nem ensina apagado.",
                            "Regressão e sintéticos não homologam produção. Sem ativação."]}
+    if parent is not None:
+        report.update(schema="odin-segment-refinement-v3",fresh_initialization=False,
+                      refinement_policy=POLICY,epochs_run=len(history)-1,
+                      v2_checkpoint_sha256=parent["checkpoint_sha256"],
+                      v2_report_sha256=parent["report_sha256"],
+                      limitations=["Mesma partição V2; reserva e cruzados não entram no treino ou seleção.",
+                                   "Refinamento escolhido após diagnóstico V2; reserva reutilizada não é teste cego.",
+                                   "Estresse de treino usa translação/brilho moderados, não placas físicas.",
+                                   "Desconhecidos não pontuam; sem cobertura física 1A/1B e dim.",
+                                   "Arquitetura OdinSegmentV2 preservada; sem ativação."])
     with (output/"report.json").open("x",encoding="utf-8") as handle:
         json.dump(report,handle,ensure_ascii=False,indent=2,allow_nan=False)
     return report

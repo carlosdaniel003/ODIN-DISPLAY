@@ -295,3 +295,14 @@ Com ODIN e anotador fechados:
 ```
 
 V2 nasce com pesos novos e janelas nativas 48x32 (verticais transpostas) para reduzir contexto vizinho. Valida dados e relatório V1 e aplica triagem automática; divisão por origem/doador fixa seed 42, 227 treino/75 reserva/88 cruzados no lote anterior, 23 reais treino/5 reserva; números são verificados no relatório. BCE mascarada balanceada, peso adicional de faltas/extras/reais e erros online de treino; nenhuma seleção pela reserva. Até 300 épocas, batch 8, parada após cinco épocas perfeitas no treino. Reabre candidato salvo e avalia real completo e reservado, sintéticos separados e completos, comparação V1 por subconjunto e latência. Dim desconhecido não vira apagado. Retorno 0: metas e cobertura completa, 1: candidato salvo com metas ou cobertura pendentes, 2: erro técnico. Saída reports/segment_v2/segment_model.pt e report.json, diretório novo obrigatório. Reserva por hash já observada na V1, não teste cego/físico. Preservar V1, cinco especialistas e julgamento. Envie report.json antes de avançar.
+
+## Aprendizado por segmentos — etapa 5.2: refinamento ODIN SEGMENT V3
+
+Com ODIN e anotador fechados, preserve reports/segment_v2 integralmente:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_segment_final_refinement.py" -v
+.\.venv\Scripts\python.exe -m odin_display.train_segment_v3 --batch "reports/synthetic_defects/lote_20261209_141856" --audit "reports/segment_resilience/audit_20261210_072214.json" --epochs 100 --output reports/segment_v3
+```
+
+Valida hashes/relatórios, snapshot e partição V2; inicia dos pesos V2 (arquitetura OdinSegmentV2). Mesma reserva e cruzados excluídos. Reforça vizinhos apagados de extras e PONTO no treino, acrescenta margem e taxa menor, testa duas perturbações moderadas fixas apenas do treino para seleção. Época 0 pode vencer; não usar resultados da reserva ou cruzados na escolha. Até 100 épocas por padrão; parada após cinco perfeitas canônicas/de estresse e pelo menos 30 épocas. Saída nova, relatório schema odin-segment-refinement-v3 compara V1/V2 nos mesmos conjuntos. Meta adicional 100% de estados sintéticos conhecidos; cobertura 1A/1B e dim continua separada. Retorno 0 metas e cobertura, 1 candidato salvo com pendências, 2 erro. Reserva já observada não é teste cego, sem homologação. Não ativa; envie report.json e segment_model.pt antes da próxima etapa.

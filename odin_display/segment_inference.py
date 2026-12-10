@@ -46,6 +46,10 @@ class SegmentPredictor:
         self._model.eval()
         self.parameter_count=sum(p.numel() for p in self._model.parameters())
 
+    def copy_state_dict(self):
+        """Detached CPU copy for authorized offline refinement only."""
+        return {k:v.detach().clone() for k,v in self._model.state_dict().items()}
+
     def predict(self,values):
         if not isinstance(values,np.ndarray) or values.shape!=SIZE or values.dtype!=np.uint8:
             raise ValueError("Recorte V nativo de 660 × 200 exigido.")
