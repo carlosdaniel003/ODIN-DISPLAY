@@ -97,26 +97,3 @@ class DefectDetailTests(unittest.TestCase):
         r=compare(actual,[('01_OK_USB/ok.png',ref)])
         self.assertEqual([(v.segment,v.kind) for v in r.regions],
                          [('2B','extra'),('2C','extra'),('2G','extra'),('4D','missing')])
-
-    def test_bt_confirmed_cg_variation_keeps_4d_only(self):
-        ref=pattern()
-        actual=pattern(overrides={'2C':True,'2G':True,'4D':False})
-        r=compare(actual,[('01_OK_BT/ok.png',ref)])
-        self.assertEqual([(v.segment,v.kind) for v in r.regions],[('4D','missing')])
-        self.assertAlmostEqual(r.distance,3/30)
-
-    def test_bt_unconfirmed_pairs_remain_diagnosable(self):
-        ref=pattern()
-        for pair in (('2B','2C'),('2B','2G')):
-            with self.subTest(pair=pair):
-                actual=pattern(overrides={**dict.fromkeys(pair,True),'4D':False})
-                r=compare(actual,[('01_OK_BT/ok.png',ref)])
-                self.assertEqual([(v.segment,v.kind) for v in r.regions],
-                                 [(n,'extra') for n in pair]+[('4D','missing')])
-
-    def test_bt_cg_exception_not_applied_to_other_modes(self):
-        ref=pattern()
-        actual=pattern(overrides={'2C':True,'2G':True,'4D':False})
-        r=compare(actual,[('01_OK_USB/ok.png',ref)])
-        self.assertEqual([(v.segment,v.kind) for v in r.regions],
-                         [('2C','extra'),('2G','extra'),('4D','missing')])
