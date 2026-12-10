@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
-from odin_display.hi_segment_guard import HiValidation
+from odin_display.check_segment_guard import SegmentValidation
 from odin_display.expert_registry import ExpertRegistry
 from odin_display.neural_contract import BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
@@ -61,10 +61,10 @@ class NeuralLiveTests(unittest.TestCase):
         self.registry.load.return_value=self.predictor
         self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5)
         self.executor=ControlledExecutor()
-        self.hi_guard=Mock()
-        self.hi_guard.validate.return_value=HiValidation("match")
+        self.segment_guard=Mock()
+        self.segment_guard.validate.return_value=SegmentValidation("match")
         self.live=NeuralLiveController(self.registry,self.snapshot,self.panel,
-                                      executor=self.executor,clock=lambda:self.now,hi_guard=self.hi_guard)
+                                      executor=self.executor,clock=lambda:self.now,segment_guard=self.segment_guard)
         self.addCleanup(self.panel.close)
         self.addCleanup(self.live.close)
 
@@ -206,7 +206,7 @@ class NeuralLiveTests(unittest.TestCase):
             return experimental_prediction((.97,.01,.01,.01),5)
         registry.load.side_effect=load
         self.predictor.predict.side_effect=predict
-        real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now,hi_guard=self.hi_guard)
+        real=NeuralLiveController(registry,self.snapshot,self.panel,clock=lambda:self.now,segment_guard=self.segment_guard)
         try:
             real.start()
             real.sample()
@@ -557,7 +557,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.registry.load.assert_called_once_with("HI")
 
     def test_hi_missing_i_blocks_then_rejects_exact_frame(self):
-        self.hi_guard.validate.return_value=HiValidation("mismatch",missing=("3B","3C"))
+        self.segment_guard.validate.return_value=SegmentValidation("mismatch",missing=("3B","3C"))
         frozen=[]
         self.live.frozen_frame_changed.connect(frozen.append)
         self.start_and_read()
@@ -579,7 +579,7 @@ class NeuralLiveTests(unittest.TestCase):
         # Raw expert scores are preserved, not relabeled as fabricated DEFEITO.
         self.assertEqual(self.panel.bars["HI"].format(),"97.00%")
         self.assertIn("DEFEITO CONFIRMADO",self.panel.result.text())
-        guard_calls=self.hi_guard.validate.call_count
+        guard_calls=self.segment_guard.validate.call_count
         self.predictor.predict.return_value=experimental_prediction((.01,.01,.01,.97),5)
         for token in range(5,11):
             self.now+=.2
@@ -587,12 +587,12 @@ class NeuralLiveTests(unittest.TestCase):
             self.live.sample()
             self.executor.finish()
             self.live.sample()
-        self.assertEqual(self.hi_guard.validate.call_count,guard_calls)
+        self.assertEqual(self.segment_guard.validate.call_count,guard_calls)
         self.assertFalse(self.live.cycle.rejected)
         self.assertEqual(frozen,[image,None])
 
     def test_uncertain_hi_does_not_confirm_or_reject(self):
-        self.hi_guard.validate.return_value=HiValidation("uncertain",uncertain=("3C",))
+        self.segment_guard.validate.return_value=SegmentValidation("uncertain",uncertain=("3C",))
         self.start_and_read()
         for token in (3,4,5):
             self.now+=.11
@@ -605,7 +605,7 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertIn("HI BLOQUEADO",self.panel.result.text())
 
     def test_missing_segment_model_blocks_hi_without_fallback(self):
-        self.hi_guard.validate.side_effect=ValueError("checkpoint ausente")
+        self.segment_guard.validate.side_effect=ValueError("checkpoint ausente")
         self.start_and_read()
         self.assertFalse(self.live.timer.isActive())
         self.assertEqual(self.live.sequence.confirmed,())
@@ -622,5 +622,43 @@ class NeuralLiveTests(unittest.TestCase):
             self.live.sample()
             self.executor.finish()
             self.live.sample()
-        self.hi_guard.validate.assert_not_called()
+        self.segment_guard.validate.assert_not_called()
         self.assertTrue(self.live.cycle.rejected)
+
+    def test_other_checks_require_segment_confirmation(self):
+        for check,spec in (("BT",BT_SPEC),("USB",USB_SPEC),("FM",FM_SPEC),("AUX",AUX_SPEC)):
+            with self.subTest(check=check):
+                self.live.start()
+                self.live.sequence.index=self.live.sequence.checks.index(check)
+                self.live._models[check]=self.predictor
+                self.live._sync_stage()
+                self.segment_guard.validate.return_value=SegmentValidation("uncertain",uncertain=("4D",))
+                self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=spec)
+                for token in (1,2,3):
+                    self.now+=.11
+                    self.frame(token)
+                    self.live.sample()
+                    self.executor.finish()
+                    self.live.sample()
+                self.assertEqual(self.live.sequence.current,check)
+                self.assertFalse(self.live.cycle.rejected)
+                self.assertIn(check+" BLOQUEADO",self.panel.result.text())
+                self.assertEqual(self.segment_guard.validate.call_args.args[0],check)
+                self.live.pause("reset")
+
+    def test_other_check_stable_missing_segment_rejects(self):
+        self.live.start()
+        self.live.sequence.index=1
+        self.live._models["BT"]=self.predictor
+        self.live._sync_stage()
+        self.segment_guard.validate.return_value=SegmentValidation("mismatch",missing=("4D",))
+        self.predictor.predict.return_value=experimental_prediction((.97,.01,.01,.01),5,spec=BT_SPEC)
+        for token in (1,2,3):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        self.assertTrue(self.live.cycle.rejected)
+        self.assertEqual(self.live.sequence.current,"BT")
+        self.assertIn("4D",self.panel.result.text())

@@ -6,13 +6,11 @@ import cv2
 import numpy as np
 
 from .segment_geometry import SEGMENTS, SIZE, read_segments
+from .display_patterns import DIGITS,mismatch,consensus
 
 MAX_REFERENCES = 128
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MODES = ('HI','BT','USB','FM','AUX')
-DIGITS = tuple(tuple(int(letter in lit) for letter in 'ABCDEFG')
-               for lit in ('ABCDEF','BC','ABDEG','ABCDG','BCFG',
-                           'ACDFG','ACDEFG','ABC','ABCDEFG','ABCDFG'))
 
 @dataclass(frozen=True)
 class Region:
@@ -30,14 +28,6 @@ class Detail:
     reference: str = ''
     reference_count: int = 0
     distance: float | None = None
-
-
-def mismatch(observed, expected):
-    return sum(a is not None and b is not None and a != b for a,b in zip(observed,expected))
-
-
-def consensus(patterns):
-    return tuple(col[0] if all(v==col[0] for v in col) else None for col in zip(*patterns))
 
 
 def numeric_expected(observed, fallback):
@@ -83,7 +73,21 @@ def compare(values, references):
     return compare_states(observed,readings,dx,dy)
 
 
-def compare_states(observed,references,dx,dy):
+def whole_character_missing(observed,expected):
+    """Known exact remaining pattern; all differences are fully dark glyphs."""
+    if any(v is None for v in observed) or not any(observed[:28]) or observed[28:]!=expected[28:]:
+        return False
+    missing=False
+    for start in range(0,28,7):
+        a,b=observed[start:start+7],expected[start:start+7]
+        if a!=b:
+            if any(a) or not any(b):
+                return False
+            missing=True
+    return missing
+
+
+def compare_states(observed,references,dx,dy,*,allow_whole_character=False):
     """Shared conservative expected-pattern comparison, independent of state reader."""
     candidates=[]
     for name,expected in references:
@@ -100,7 +104,10 @@ def compare_states(observed,references,dx,dy):
     best,mode,name,_=candidates[0]
     distance=best/len(SEGMENTS)
     plausible=[c for c in candidates if c[0]<=best+1]
-    if best>4 or sum(v is None for v in observed)>5 or any(c[1]!=mode for c in plausible):
+    # Relax only for a fully missing glyph with exact surviving pattern and
+    # no competing mode. All plausible references must support that explanation.
+    whole=allow_whole_character and all(whole_character_missing(observed,c[3]) for c in plausible)
+    if (best>4 and not whole) or sum(v is None for v in observed)>5 or any(c[1]!=mode for c in plausible):
         return Detail('Localização indisponível: padrão físico ambíguo.',reference=name,
                       reference_count=count,distance=distance)
     expected=list(consensus([c[3] for c in plausible]))

@@ -33,17 +33,21 @@ def bounds(segment, dx=0, dy=0):
     return (segment.x-segment.w//2+dx,segment.y-segment.h//2+dy,segment.w,segment.h)
 
 
-def register_segments(values):
+def register_segments(values, *, lit_names=None):
     """Locate nominal geometry; no classification of individual states."""
     if values.shape != SIZE or values.dtype != np.uint8:
         return None
+    cores=SEGMENTS[:28] if lit_names is None else tuple(s for s in SEGMENTS[:28] if s.name in lit_names)
+    if lit_names is not None and len(cores)<2:
+        return None
+    minimum=3 if lit_names is None else .7*len(cores)
     p=MAX_SHIFT
     bright=(values>=180).astype(np.uint8)
     integral=cv2.integral(bright,sdepth=cv2.CV_32S)
     # Evaluate all bounded translations at once. The sum of coverage of the
     # digit cores is independent of which particular segments are illuminated.
     coverage=[]
-    for seg in SEGMENTS[:28]:
+    for seg in cores:
         x,y,w,h=bounds(seg,-p,-p)
         n=2*p+1
         coverage.append((integral[y+h:y+h+n,x+w:x+w+n]-integral[y:y+n,x+w:x+w+n]
@@ -54,7 +58,7 @@ def register_segments(values):
     scores-=.0005*(xx*xx+yy*yy)
     iy,ix=np.unravel_index(np.argmax(scores),scores.shape)
     dx,dy=int(ix-p),int(iy-p)
-    if abs(dx)==p or abs(dy)==p or scores[iy,ix]<3:
+    if abs(dx)==p or abs(dy)==p or scores[iy,ix]<minimum:
         return None
     return dx,dy
 

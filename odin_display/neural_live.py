@@ -7,25 +7,25 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from .expert_registry import MODEL_NAMES
 from .board_cycle import BoardCycle
-from .hi_segment_guard import HiSegmentGuard,HiFaultEvidence
+from .check_segment_guard import CheckSegmentGuard,SegmentFaultEvidence
 
 SAMPLE_INTERVAL_MS = 100
 MAX_FRAME_AGE = .5
 
 
 class NeuralLiveController(QObject):
-    """One worker/job; HI candidates additionally require segment confirmation."""
+    """One worker/job; All target candidates additionally require segment confirmation."""
     frozen_frame_changed = pyqtSignal(object)
     def __init__(self, registry, snapshot, panel, parent=None, *, executor=None,
-                 clock=time.monotonic, hi_guard=None):
+                 clock=time.monotonic, segment_guard=None):
         super().__init__(parent)
         self.registry = registry
         self.snapshot = snapshot
         self.panel = panel
         self.cycle = BoardCycle(registry.available_checks)
         self.sequence = self.cycle.sequence
-        self._hi_guard = HiSegmentGuard() if hi_guard is None else hi_guard
-        self._hi_fault = HiFaultEvidence()
+        self._segment_guard = CheckSegmentGuard() if segment_guard is None else segment_guard
+        self._segment_fault = SegmentFaultEvidence()
         self._models = {}
         self.last_token = None
         self.min_token = None
@@ -50,7 +50,7 @@ class NeuralLiveController(QObject):
     def _clear(self, message):
         self._shown_at = None
         self.cycle.interrupt()
-        self._hi_fault.reset()
+        self._segment_fault.reset()
         if self.cycle.rejected:
             self.panel.set_event("PLACA REPROVADA — NG\n" + message, "NG")
         else:
@@ -100,14 +100,14 @@ class NeuralLiveController(QObject):
         if loading:
             self._status("MODELO INDISPONÍVEL")
 
-    def _predict_frame(self,predictor,frame,validate_hi):
+    def _predict_frame(self,predictor,frame,check,expected,validate_segments):
         # Both CNNs process the same copied frame in the existing worker.
         start=time.perf_counter()
         prediction=predictor.predict(frame)
         validation=None
-        if validate_hi and prediction.label=="HI":
+        if validate_segments and prediction.label==expected:
             try:
-                validation=self._hi_guard.validate(frame)
+                validation=self._segment_guard.validate(check,frame)
             except Exception as exc:
                 raise RuntimeError("ODIN SEGMENT V3 indisponível: "+str(exc)) from exc
             prediction=replace(prediction,elapsed_ms=(time.perf_counter()-start)*1000)
@@ -140,25 +140,25 @@ class NeuralLiveController(QObject):
         label=prediction.label
         validation_message=None
         validation_color=None
-        if check=="HI" and not was_rejected and label=="HI":
-            # Fail closed if a HI candidate somehow lacks its second reading.
+        if not was_rejected and label==self.registry.spec(check).classes[0]:
+            # Fail closed if a target candidate somehow lacks its second reading.
             if validation is None or validation.status not in ("match","mismatch","uncertain"):
                 self._block("validação SEGMENT V3 ausente ou inválida")
                 return
-            confirmed_fault=self._hi_fault.observe(token,received,validation)
+            confirmed_fault=self._segment_fault.observe(token,received,validation)
             if validation.status=="match":
-                validation_message="HI IDENTIFICADO — SEGMENT V3 CONFIRMOU"
+                validation_message=f"{check} IDENTIFICADO — SEGMENT V3 CONFIRMOU"
                 validation_color="#4ade80"
             else:
                 label="DEFEITO" if confirmed_fault else "INCERTO"
                 reason=validation.explanation
                 validation_message=("DEFEITO CONFIRMADO — SEGMENT V3" if confirmed_fault else
-                                    "HI BLOQUEADO — SEGMENT V3")
+                                    f"{check} BLOQUEADO — SEGMENT V3")
                 if reason:
                     validation_message+="\n"+reason
                 validation_color="#f87171" if confirmed_fault else "#fb923c"
         else:
-            self._hi_fault.reset()
+            self._segment_fault.reset()
         event = self.cycle.observe(token, received, label,
                                    self.registry.spec(check).classes[0])
         if was_rejected:
@@ -242,8 +242,9 @@ class NeuralLiveController(QObject):
                     f"Modelo exige {w} × {h}.")
                 return
             frame = image.copy()
-            validate_hi = check == "HI" and not self.cycle.rejected
-            self._job = (self._executor.submit(self._predict_frame, predictor, frame, validate_hi),
+            validate_segments = not self.cycle.rejected
+            expected = self.registry.spec(check).classes[0]
+            self._job = (self._executor.submit(self._predict_frame, predictor, frame, check, expected, validate_segments),
                          "predict", self._generation, check, token, received, frame)
         except Exception as exc:
             self._block(str(exc))
