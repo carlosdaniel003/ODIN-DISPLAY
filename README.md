@@ -306,3 +306,15 @@ Com ODIN e anotador fechados, preserve reports/segment_v2 integralmente:
 ```
 
 Valida hashes/relatórios, snapshot e partição V2; inicia dos pesos V2 (arquitetura OdinSegmentV2). Mesma reserva e cruzados excluídos. Reforça vizinhos apagados de extras e PONTO no treino, acrescenta margem e taxa menor, testa duas perturbações moderadas fixas apenas do treino para seleção. Época 0 pode vencer; não usar resultados da reserva ou cruzados na escolha. Até 100 épocas por padrão; parada após cinco perfeitas canônicas/de estresse e pelo menos 30 épocas. Saída nova, relatório schema odin-segment-refinement-v3 compara V1/V2 nos mesmos conjuntos. Meta adicional 100% de estados sintéticos conhecidos; cobertura 1A/1B e dim continua separada. Retorno 0 metas e cobertura, 1 candidato salvo com pendências, 2 erro. Reserva já observada não é teste cego, sem homologação. Não ativa; envie report.json e segment_model.pt antes da próxima etapa.
+
+## Aprendizado por segmentos — etapa 5.3: comparação física V2 × V3
+
+Colete novos recortes PNG reais 660×200 sem marcações, usando a captura existente do ODIN. Não acrescente ao dataset. Crie reports/segment_physical/lote_01/photos e organize por 01_OK_HI, 01_OK_BT, 01_OK_USB, 01_OK_FM, 01_OK_AUX, 01_OK_OFF e 02_NG_HI/BT/USB/FM/AUX conforme o modo físico/condição conhecidos. Dentro de cada pasta, use uma subpasta placa_sessao (ex. P01_S01), o mesmo ID para todas as fotos dessa placa/sessão. Use placas/sessões realmente novas, diferentes frequências FM, variações BT, OFF e defeitos físicos, se disponíveis. Não copie sintéticos, não provoque defeitos na placa. Arquivos _ORIGINAL ignorados. Exemplo photos/01_OK_HI/P01_S01/1.png. Feche ODIN antes da comparação.
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.audit_segment_physical --lot reports/segment_physical/lote_01 --prepare
+.\.venv\Scripts\python.exe -m odin_display.audit_segment_physical --lot reports/segment_physical/lote_01 --review
+.\.venv\Scripts\python.exe -m odin_display.audit_segment_physical --lot reports/segment_physical/lote_01
+```
+
+--prepare gera anotações automáticas em SQLite exclusivo do lote; --review opcional abre anotador sem scores para confirmar/corrigir referências, não modifica pesos; terceiro comando compara as mesmas capturas inéditas nos dois modelos, cinco aquecimentos e três repetições alternadas por modelo. Hashes históricos reais/sintéticos e duplicatas excluídos; divergências e referências desconhecidas explícitas. Relatório comparison_*.json no lote, com métricas por segmento/pasta/placa_sessao, referências revisadas separadas das automáticas e latência CPU. Sem seleção automática, treino, integração ou homologação. Hash inédito não prova independência física; pseudo-rótulos não comprovam precisão física. Se não houver revisão, resultados são diagnósticos provisórios. Envie relatório para análise antes da próxima etapa. Teste: python -m unittest discover -s tests -p test_segment_physical.py -v.
