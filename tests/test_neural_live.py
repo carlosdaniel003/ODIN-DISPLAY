@@ -399,10 +399,16 @@ class NeuralLiveTests(unittest.TestCase):
         defect=self.image.copy()
         defect.fill(QColor(123,45,67))
         aux.predict.return_value=experimental_prediction((.01,.01,.97,.01),5,spec=AUX_SPEC)
-        self.frame(23,defect)
-        self.live.sample()
-        self.executor.finish()
-        self.live.sample()
+        for token in (23,24,25):
+            self.now+=.11
+            frame=defect if token==25 else self.image
+            self.frame(token,frame)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<25:
+                self.assertFalse(self.live.cycle.rejected)
+                self.assertEqual(frozen,[])
         self.assertTrue(self.live.cycle.rejected)
         self.assertEqual(len(frozen),1)
         self.assertEqual(frozen[0],defect)
@@ -414,11 +420,11 @@ class NeuralLiveTests(unittest.TestCase):
         self.snapshot.return_value=None
         self.live.sample()
         self.live.pause("AGUARDANDO CÂMERA")
-        self.live.start(after_token=23)
+        self.live.start(after_token=25)
         self.assertTrue(self.live.cycle.rejected)
         self.assertEqual(len(frozen),1)
         # A short OFF flash followed by a normal display cannot release NG.
-        for token,label in ((24,"OFF"),(25,"OFF"),(26,"AUX")):
+        for token,label in ((26,"OFF"),(27,"OFF"),(28,"AUX")):
             self.now+=.11
             scores=(.01,.01,.01,.97) if label=="OFF" else (.97,.01,.01,.01)
             aux.predict.return_value=experimental_prediction(scores,5,spec=AUX_SPEC)
@@ -430,13 +436,13 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(len(frozen),1)
         self.assertEqual(self.panel.bars["DEFEITO"].format(),"97.00%")
         aux.predict.return_value=experimental_prediction((.01,.01,.01,.97),5,spec=AUX_SPEC)
-        for token in range(27,33):
+        for token in range(29,35):
             self.now+=.2
             self.frame(token)
             self.live.sample()
             self.executor.finish()
             self.live.sample()
-            if token<32:
+            if token<34:
                 self.assertTrue(self.live.cycle.rejected)
         self.assertFalse(self.live.cycle.rejected)
         self.assertEqual(frozen,[defect,None])
@@ -446,15 +452,21 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nATUAL")
         self.assertEqual(self.registry.load.call_count,5)
 
-    def test_defect_in_hi_rejects_immediately(self):
+    def test_defect_in_hi_rejects_after_temporal_confirmation(self):
         self.start_and_read()
         self.predictor.predict.return_value=experimental_prediction((.01,.01,.97,.01),5)
         frozen=[]
         self.live.frozen_frame_changed.connect(frozen.append)
-        self.frame(3)
-        self.live.sample()
-        self.executor.finish()
-        self.live.sample()
+        for token in (3,4,5):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<5:
+                self.assertFalse(self.live.cycle.rejected)
+                self.assertIn("CONFIRMANDO",self.panel.result.text())
+                self.assertEqual(frozen,[])
         self.assertTrue(self.live.cycle.rejected)
         self.assertEqual(self.panel.check_cards["HI"].text(),"HI\nREPROVADO")
         self.assertEqual(len(frozen),1)
@@ -616,7 +628,8 @@ class NeuralLiveTests(unittest.TestCase):
     def test_no_guard_on_other_ok_or_off_or_primary_defect(self):
         self.predictor.predict.return_value=experimental_prediction((.01,.97,.01,.01),5)
         self.start_and_read()
-        for token,scores in ((3,(.01,.01,.01,.97)),(4,(.01,.01,.97,.01))):
+        for token,scores in ((3,(.01,.01,.01,.97)),(4,(.01,.01,.97,.01)),
+                             (5,(.01,.01,.97,.01)),(6,(.01,.01,.97,.01))):
             self.now+=.11
             self.predictor.predict.return_value=experimental_prediction(scores,5)
             self.frame(token)
@@ -728,3 +741,29 @@ class NeuralLiveTests(unittest.TestCase):
         self.executor.finish()
         self.live.sample()
         self.assertIsNone(readings[-1])
+
+    def test_bt_transition_defect_does_not_freeze_or_block_approval(self):
+        self.live.start()
+        self.live.sequence.index=1
+        self.live._models["BT"]=self.predictor
+        self.live._sync_stage()
+        frozen=[]
+        self.live.frozen_frame_changed.connect(frozen.append)
+        for token,scores in ((1,(.001,.0111,.9879,0.)),
+                             (2,(.97,.01,.01,.01)),
+                             (3,(.97,.01,.01,.01)),
+                             (4,(.97,.01,.01,.01))):
+            self.now+=.11
+            self.predictor.predict.return_value=experimental_prediction(scores,5,spec=BT_SPEC)
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            self.assertFalse(self.live.cycle.rejected)
+            if token==1:
+                self.assertIn("CONFIRMANDO",self.panel.result.text())
+                self.assertEqual(self.panel.bars["DEFEITO"].format(),"98.79%")
+        self.assertEqual(frozen,[])
+        self.assertEqual(self.live.sequence.current,"USB")
+        self.assertEqual(self.live.sequence.confirmed,("HI","BT"))
+        self.assertEqual(self.segment_guard.validate.call_count,3)

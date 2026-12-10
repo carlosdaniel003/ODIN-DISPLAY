@@ -144,6 +144,7 @@ class NeuralLiveController(QObject):
         label=prediction.label
         validation_message=None
         validation_color=None
+        confirmed_fault=False
         if not was_rejected and label==self.registry.spec(check).classes[0]:
             # Fail closed if a target candidate somehow lacks its second reading.
             if validation is None or validation.status not in ("match","mismatch","uncertain"):
@@ -164,7 +165,15 @@ class NeuralLiveController(QObject):
         else:
             self._segment_fault.reset()
         event = self.cycle.observe(token, received, label,
-                                   self.registry.spec(check).classes[0])
+                                   self.registry.spec(check).classes[0],
+                                   confirmed_segment_fault=confirmed_fault)
+        if not was_rejected and prediction.label == "DEFEITO":
+            if event == "NG":
+                validation_message = "DEFEITO CONFIRMADO"
+                validation_color = "#efbec8"
+            else:
+                validation_message = "INDÍCIO DE DEFEITO — CONFIRMANDO"
+                validation_color = "#fb923c"
         if was_rejected:
             if event == "RELEASE":
                 self._generation += 1
