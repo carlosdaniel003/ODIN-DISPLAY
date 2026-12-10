@@ -8,6 +8,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from .expert_registry import MODEL_NAMES
 from .board_cycle import BoardCycle
 from .check_segment_guard import CheckSegmentGuard,SegmentFaultEvidence
+from .segment_view import SegmentView
 
 SAMPLE_INTERVAL_MS = 100
 MAX_FRAME_AGE = .5
@@ -16,6 +17,7 @@ MAX_FRAME_AGE = .5
 class NeuralLiveController(QObject):
     """One worker/job; All target candidates additionally require segment confirmation."""
     frozen_frame_changed = pyqtSignal(object)
+    segment_view_changed = pyqtSignal(object)
     def __init__(self, registry, snapshot, panel, parent=None, *, executor=None,
                  clock=time.monotonic, segment_guard=None):
         super().__init__(parent)
@@ -55,6 +57,7 @@ class NeuralLiveController(QObject):
             self.panel.set_event("PLACA REPROVADA — NG\n" + message, "NG")
         else:
             self.panel.clear_reading(message)
+            self.segment_view_changed.emit(None)
 
     def _sync_stage(self):
         self.panel.set_check(self.sequence.current, self.sequence.confirmed,
@@ -91,6 +94,7 @@ class NeuralLiveController(QObject):
         self._job = None
         self._models.clear()
         self.frozen_frame_changed.emit(None)
+        self.segment_view_changed.emit(None)
         self._status("MODELO NÃO CARREGADO")
 
     def _block(self, message, *, loading=False):
@@ -177,6 +181,13 @@ class NeuralLiveController(QObject):
         self.panel.show_prediction(token, prediction,validation_message=validation_message,
                                    validation_color=validation_color)
         self._shown_at = received
+        observed=None if validation is None else validation.observed
+        if event=="NG":
+            self.segment_view_changed.emit(SegmentView(token,observed,True,
+                () if validation is None else validation.missing,
+                () if validation is None else validation.extra))
+        else:
+            self.segment_view_changed.emit(None if observed is None else SegmentView(token,observed))
         if event == "NG":
             self._shown_at = None
             self._generation += 1

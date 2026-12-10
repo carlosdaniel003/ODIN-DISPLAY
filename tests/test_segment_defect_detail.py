@@ -30,6 +30,7 @@ class SegmentDefectDetailTests(unittest.TestCase):
         self.assertEqual([(r.segment,r.kind,r.x,r.y) for r in result.regions],[("4D","missing",477,157)])
         self.assertIn("ODIN SEGMENT V3",result.message)
         self.assertEqual(predictor.predict.call_count,2)
+        self.assertEqual(result.observed,tuple(actual))
 
     def test_uncertain_and_unseen_states_not_marked(self):
         p=Mock()

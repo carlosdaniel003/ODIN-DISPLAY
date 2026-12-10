@@ -19,20 +19,20 @@ class SegmentDefectDetail(SegmentV3Reader):
         observed=self._states(predictor,values)
         lit=tuple(s.name for s,v in zip(SEGMENTS[:28],observed[:28]) if v==1)
         if len(lit)<2:
-            return Detail(MODEL_LABEL+" — localização indisponível: estados acesos insuficientes.")
+            return Detail(MODEL_LABEL+" — localização indisponível: estados acesos insuficientes.",observed=observed)
         sparse=len(lit)<3 or registered is None
         if sparse:
             # Register only the remaining neural-lit cores. Two surviving I
             # segments suffice for translation, without inventing optical labels.
             registered=register_segments(values,lit_names=lit)
             if registered is None:
-                return Detail(MODEL_LABEL+" — localização indisponível: geometria incompatível.")
+                return Detail(MODEL_LABEL+" — localização indisponível: geometria incompatível.",observed=observed)
         references=[]
         for name,pixels in reference_images(dataset):
             if register_segments(pixels) is not None:
                 references.append((name,self._states(predictor,pixels)))
         detail=compare_states(observed,references,*registered,allow_whole_character=True)
-        return replace(detail,message=MODEL_LABEL+" — "+detail.message)
+        return replace(detail,message=MODEL_LABEL+" — "+detail.message,observed=observed)
 
     def inspect_crop(self,image,dataset):
         from .neural_inference import value_plane

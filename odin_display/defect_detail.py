@@ -28,6 +28,7 @@ class Detail:
     reference: str = ''
     reference_count: int = 0
     distance: float | None = None
+    observed: tuple | None = None  # V3 reading of the frozen frame only
 
 
 def numeric_expected(observed, fallback):

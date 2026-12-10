@@ -9,6 +9,7 @@ from PyQt6.QtGui import QImage, QColor
 from PyQt6.QtWidgets import QApplication
 from odin_display.neural_live import NeuralLiveController
 from odin_display.check_segment_guard import SegmentValidation
+from odin_display.display_patterns import HI_EXPECTED
 from odin_display.expert_registry import ExpertRegistry
 from odin_display.neural_contract import BT_SPEC, USB_SPEC, FM_SPEC, AUX_SPEC
 from odin_display.neural_result_panel import NeuralResultPanel
@@ -662,3 +663,68 @@ class NeuralLiveTests(unittest.TestCase):
         self.assertTrue(self.live.cycle.rejected)
         self.assertEqual(self.live.sequence.current,"BT")
         self.assertIn("4D",self.panel.result.text())
+
+    def test_segment_view_reuses_validation_and_clears_on_non_target(self):
+        readings=[]
+        self.live.segment_view_changed.connect(readings.append)
+        self.segment_guard.validate.return_value=SegmentValidation("match",observed=HI_EXPECTED)
+        self.start_and_read()
+        self.assertEqual(readings[-1].token,2)
+        self.assertEqual(readings[-1].observed,HI_EXPECTED)
+        self.assertFalse(readings[-1].frozen)
+        self.segment_guard.validate.assert_called_once()
+        self.predictor.predict.return_value=experimental_prediction((.01,.01,.01,.97),5)
+        self.frame(3)
+        self.live.sample()
+        self.executor.finish()
+        self.live.sample()
+        self.assertIsNone(readings[-1])
+        self.segment_guard.validate.assert_called_once()
+
+    def test_segment_view_freezes_and_does_not_follow_off_monitor(self):
+        readings=[]
+        self.live.segment_view_changed.connect(readings.append)
+        observed=tuple(0 if i in (15,16) else v for i,v in enumerate(HI_EXPECTED))
+        self.segment_guard.validate.return_value=SegmentValidation(
+            "mismatch",missing=("3B","3C"),observed=observed)
+        self.start_and_read()
+        for token in (3,4):
+            self.now+=.11
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+        frozen=readings[-1]
+        self.assertTrue(frozen.frozen)
+        self.assertEqual(frozen.token,4)
+        self.assertEqual(frozen.observed,observed)
+        self.assertEqual(frozen.missing,("3B","3C"))
+        self.snapshot.return_value=None
+        self.live.sample()
+        self.assertIs(readings[-1],frozen)
+        self.live.start(after_token=4)
+        self.assertIs(readings[-1],frozen)
+        self.predictor.predict.return_value=experimental_prediction((.01,.01,.01,.97),5)
+        for token in range(5,11):
+            self.now+=.2
+            self.frame(token)
+            self.live.sample()
+            self.executor.finish()
+            self.live.sample()
+            if token<10:
+                self.assertIs(readings[-1],frozen)
+        self.assertFalse(self.live.cycle.rejected)
+        self.assertIsNone(readings[-1])
+
+    def test_segment_view_clears_on_stale_generation(self):
+        readings=[]
+        self.live.segment_view_changed.connect(readings.append)
+        self.segment_guard.validate.return_value=SegmentValidation("match",observed=HI_EXPECTED)
+        self.start_and_read()
+        self.frame(3)
+        self.live.sample()
+        self.live.pause("AJUSTANDO")
+        self.live.start(after_token=3)
+        self.executor.finish()
+        self.live.sample()
+        self.assertIsNone(readings[-1])

@@ -15,6 +15,7 @@ from .focus_policy import normalize_focus, focus_target
 from .view_geometry import FULL_ROI, normalize_roi, judgment_image
 from .expert_registry import ExpertRegistry
 from .neural_result_panel import NeuralResultPanel
+from .segment_view_panel import SegmentViewPanel
 from .neural_live import NeuralLiveController
 from .defect_detail_controller import DefectDetailController
 from PyQt6.QtWidgets import (
@@ -139,6 +140,8 @@ class MainWindow(QMainWindow):
         self.defect_detail_label.setWordWrap(True)
         self.defect_detail_label.hide()
         camera_panel.addWidget(self.defect_detail_label)
+        self.segment_view=SegmentViewPanel()
+        camera_panel.addWidget(self.segment_view)
         self.neural_panel = NeuralResultPanel(self.experts.initial_check)
         self.neural_panel.setMinimumWidth(300)
         self.neural_panel.clear_reading("AGUARDANDO CÂMERA")
@@ -164,6 +167,7 @@ class MainWindow(QMainWindow):
         self.defect_detail = DefectDetailController(self)
         self.defect_detail.ready.connect(self._show_defect_detail)
         self.neural_live.frozen_frame_changed.connect(self._set_frozen_frame)
+        self.neural_live.segment_view_changed.connect(self.segment_view.set_reading)
         self.camera.frame_changed.connect(self.video.update)
         self.camera.devices_changed.connect(self.refresh)
         self.camera.status_changed.connect(self._show_status)
@@ -241,6 +245,7 @@ class MainWindow(QMainWindow):
         if detail is None or not self.video.is_frozen:
             self.defect_detail_label.hide()
             return
+        self.segment_view.apply_diagnostic(detail)
         text = detail.message
         if detail.reference_count:
             text += f"\nReferências OK utilizáveis: {detail.reference_count}"

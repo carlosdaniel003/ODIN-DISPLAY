@@ -25,6 +25,8 @@ def audit(dataset,*,neural_v3=False):
             detail = asdict(inspect(sample.pixels,dataset))
         except (OSError,ValueError,RuntimeError,KeyError,TypeError,ImportError) as exc:
             detail = {"technical_error":str(exc),"message":str(exc),"regions":[],"reference":"","reference_count":0,"distance":None}
+        if not neural_v3:
+            detail.pop("observed",None)  # preserve historical v2 report contract
         rows.append({"file":sample.path,**detail})
     return {"schema":"odin-defect-detail-audit-v3" if neural_v3 else "odin-defect-detail-audit-v2","diagnostic_only":True,
             "reader":"ODIN SEGMENT V3" if neural_v3 else "optical_historical",

@@ -11,6 +11,7 @@ class SegmentValidation:
     missing: tuple=()
     extra: tuple=()
     uncertain: tuple=()
+    observed: tuple | None=None
 
     @property
     def signature(self):
@@ -37,10 +38,10 @@ def assess_check(check,observed):
     uncertain=tuple(n for n,v in zip(NAMES,observed) if v is None)
     # No NG from ambiguous states or a wholly dark pattern conflicting with HI.
     if uncertain or not any(v==1 for v in observed) or (distance and not (missing or extra)):
-        return SegmentValidation("uncertain",missing,extra,uncertain)
+        return SegmentValidation("uncertain",missing,extra,uncertain,tuple(observed))
     if missing or extra:
-        return SegmentValidation("mismatch",missing,extra)
-    return SegmentValidation("match")
+        return SegmentValidation("mismatch",missing,extra,observed=tuple(observed))
+    return SegmentValidation("match",observed=tuple(observed))
 
 
 class CheckSegmentGuard:
