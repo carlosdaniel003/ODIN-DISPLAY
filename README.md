@@ -350,3 +350,13 @@ Refinamento visual: cabeçalho com emblema inspirado na referência e trilhas es
 Paleta visual amarela/dourada inspirada em Tron Legacy: emblema, trilhas, molduras, botões, barras e seleção do recorte passam a dourado sobre fundos escuros. Mantidos os estados OK verdes, NG rosados/vermelhos, incerteza laranja e as cores diagnósticas dos segmentos. Nenhuma mudança no layout ou comportamento.
 
 O emblema do cabeçalho usa a geometria original do ODIN AOI (test_rede_neural, branch feature/odin-ng-wall, commit 2a83ad2c62115def814c8e4dd9eef31e68e2c5e8, src/ui/odin_theme.py (odin_icon mark), correspondente a src/monitor/odin-mark.svg), com a cor dourada do DISPLAY. Dimensões e demais elementos permanecem inalterados.
+
+## Ícone e atalho ODIN - DISPLAY (Windows)
+
+Com o programa fechado, na raiz do projeto e com .venv existente, execute uma vez:
+
+```powershell
+.\.venv\Scripts\python.exe -m odin_display.ui_identity --install-shortcut
+```
+
+Cria ou atualiza somente ODIN - DISPLAY.lnk na área de trabalho do usuário, apontando ao pythonw.exe do ambiente atual, main.py absoluto e diretório de trabalho do projeto. ICO dourado local .odin-display/odin-display.ico (sete resoluções), sem console ao abrir pelo atalho. A aplicação usa identidade ODIN.Display.Inspection, ícone Qt e propriedades de relançamento do Shell Windows. Para fixar, abra pelo atalho e use Fixar na barra de tarefas; ícones antigos podem precisar ser desafixados. Sem privilégios de administrador, sem alterar o AOI. O arquivo assets/odin-mark.svg está pronto para favicon, mas o DISPLAY ainda não oferece uma interface web. Validar no Windows real.

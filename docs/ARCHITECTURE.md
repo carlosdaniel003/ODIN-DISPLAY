@@ -152,3 +152,7 @@ ui_header.py desenha apenas emblema e trilhas estáticas; ui_theme.py centraliza
 Paleta dourada de apresentação no ui_theme.py e superfícies Qt relacionadas; estados diagnósticos de segmentos e lógica de inspeção permanecem inalterados. O anotador offline recebe apenas recoloração equivalente.
 
 A marca em ui_header.py reproduz a geometria original AOI em coordenadas de 24 unidades, com traço 1.7, extremidades e junções arredondadas, escalada para o espaço existente de 34 px. A cor vem do token CYAN do tema dourado; não há dependência do repositório AOI em execução.
+
+## Identidade nativa DISPLAY
+
+ui_identity.py reutiliza paint_odin_mark para ícones Qt e ICO multirresolução local; configura AppUserModelID antes de QApplication e exporta atalho somente por CLI explícita, via WScript.Shell. windows_taskbar.py adapta o IPropertyStore do AOI para o ID próprio e caminho de main.py do DISPLAY; falhas do Shell preservam ícone Qt. assets/odin-mark.svg guarda a mesma marca dourada para favicon futuro, sem servidor HTTP. Não modifica captura, inferência ou persistência operacional.

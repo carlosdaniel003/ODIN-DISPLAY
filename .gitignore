@@ -10,3 +10,5 @@ data/
 /reports/
 *.pt
 *.pth
+
+/.odin-display/
