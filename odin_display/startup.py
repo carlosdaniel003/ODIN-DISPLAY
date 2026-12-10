@@ -78,6 +78,7 @@ class StartupSequence(QObject):
             self.worker.wait()
 
     def _fatal(self, error):
+        self._finished = True
         self.timer.stop()
         self._camera_wait.stop()
         if self.window is not None:
@@ -120,6 +121,7 @@ class StartupSequence(QObject):
         self._camera_wait.stop()
         self.timer.stop()
         message = "CÂMERA PRONTA" if camera_ready else "INTERFACE PRONTA · VERIFIQUE A CÂMERA"
+        self.splash.camera_ready = camera_ready
         self.splash.set_progress(100, message)
         self.splash.repaint()
         self.window.showFullScreen()

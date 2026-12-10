@@ -43,6 +43,7 @@ class BootSplash(QWidget):
         self.setWindowTitle(WINDOW_TITLE)
         self.setAccessibleName("Inicialização do ODIN - DISPLAY")
         self.progress = 0
+        self.camera_ready = None
         self.radar_angle = 90
         self.message = "INICIALIZANDO ODIN - DISPLAY"
         self.mark = QPixmap.fromImage(mark_image(224))
@@ -182,13 +183,17 @@ class BootSplash(QWidget):
                    bold=True)
         for i, (stage, lower, upper) in enumerate(STAGES):
             x = 28 + i * 150
-            done = self.progress >= upper
+            unavailable = stage == "Câmera" and self.camera_ready is False
+            done = self.progress >= upper and not unavailable
             active = lower <= self.progress < upper
-            color = CYAN if done or active else "#716448"
+            color = "#efbec8" if unavailable else CYAN if done or active else "#716448"
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(color), 1.6))
             p.drawEllipse(QPointF(x + 12, 371), 9, 9)
-            if done:
+            if unavailable:
+                self._line(p, (x+8, 367), (x+16, 375), color, 1.6)
+                self._line(p, (x+16, 367), (x+8, 375), color, 1.6)
+            elif done:
                 self._line(p, (x+7, 371), (x+11, 375), CYAN, 1.6)
                 self._line(p, (x+11, 375), (x+18, 367), CYAN, 1.6)
             elif active:

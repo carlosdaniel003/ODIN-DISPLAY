@@ -94,6 +94,43 @@ class SplashTests(unittest.TestCase):
             sequence.deleteLater()
             self.app.processEvents()
 
+    def test_camera_deadline_releases_splash_once_without_reopening(self):
+        calls = []
+
+        class PendingWindow(QWidget):
+            startup_camera_ready = pyqtSignal(bool)
+
+            def begin_startup_camera(self):
+                calls.append("camera")
+
+            def finish_startup_camera(self):
+                calls.append("finish")
+
+        sequence = StartupSequence(self.app, PendingWindow, prepare=lambda progress: None)
+        try:
+            sequence.start()
+            for _ in range(100):
+                if sequence.window is not None:
+                    break
+                QTest.qWait(10)
+            self.assertIsNotNone(sequence.window)
+            self.assertTrue(sequence.splash.isVisible())
+            sequence._camera_deadline()
+            sequence.window.startup_camera_ready.emit(True)
+            self.app.processEvents()
+            self.assertEqual(calls, ["camera", "finish"])
+            self.assertFalse(sequence.splash.camera_ready)
+            self.assertFalse(sequence.splash.isVisible())
+            self.assertFalse(sequence._camera_wait.isActive())
+            self.assertTrue(sequence.window.isFullScreen())
+        finally:
+            sequence._wait_for_worker()
+            sequence.splash.hide()
+            if sequence.window is not None:
+                sequence.window.close()
+            sequence.deleteLater()
+            self.app.processEvents()
+
     def test_startup_without_camera_releases_splash(self):
         with patch("odin_display.camera.CameraSession.devices", return_value=[]):
             window = MainWindow(prepare_camera=True)
